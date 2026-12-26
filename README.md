@@ -4,40 +4,41 @@
 
 <p align="center"><b>English</b> · <a href="README.fr.md">Français</a></p>
 
-The geek's *Mille Bornes*: a card game where you transfer exactly 1024 bytes before the others, while they send you `DENY` rules, system crashes and excavators through your fibre.
+The geek's *Mille Bornes*: a card game played on a motherboard. Send exactly 1024 bytes before anyone else, while the other players throw power cuts, system crashes and excavators at your cable.
 
-Play alone against robots, or online with up to four players. No ads, no account, no tracking. The game is in French.
+Play alone against robots, or online with up to four players, on a computer, a tablet or a phone. No ads, no account, no tracking. The game is in French.
 
-**[Print the cards](../../releases/download/v1.0.0/1024-Bytes-cards.pdf)** · [all versions](../../releases)
+**[Play in your browser](https://sejrenrad.github.io/1024bytes/)** · **[Print the cards](../../releases/latest/download/1024-Bytes-cards.pdf)** · [all versions](../../releases)
 
 <p align="center">
 <img src="docs/screenshots/table.webp" width="780" alt="A round in progress, on a computer">
 </p>
 <p align="center">
 <img src="docs/screenshots/phone-home.webp" width="190" alt="Home page">
-<img src="docs/screenshots/phone-setup.webp" width="190" alt="Setting up a solo game">
 <img src="docs/screenshots/phone-table.webp" width="190" alt="The table on a phone">
-<img src="docs/screenshots/phone-file.webp" width="190" alt="A file runs once it is sent">
+<img src="docs/screenshots/phone-captcha.webp" width="190" alt="A Captcha card: prove that you are not a robot">
+<img src="docs/screenshots/phone-file.webp" width="190" alt="End of a round: the file is sent">
 </p>
 
 ## What is in it
 
-- **Solo** against one to three robots, entirely in the browser. Three levels, three speeds, and each robot has its own temper.
-- **Online** rooms for two to four players, with an invitation code. Robots fill the empty seats, a reload brings you back to your seat, and an autopilot plays for anyone who drops out.
-- **On paper**: the 106 cards at poker size, nine to an A4 page.
-- **Files**: each player sends a secret file whose pixel art loads line by line. Once it is sent, it runs, and gives an advantage in the next round.
-- **Options** to switch on or off: network events, 15 hacker cards, a hotline that rarely helps, and a commentator.
+- **Solo** against one to three robots, entirely in the browser. The game is saved after every move: close the page and pick it up later.
+- **Online** for two to four players, with a four-character room code. Robots fill the empty seats, and take over for anyone who drops out.
+- **On paper**: 128 cards at poker size, nine to an A4 page, with their cheat sheets.
+- **Three sets of rules**: *Stable* is plain Mille Bornes, *Bêta* adds contracts, network events, a hotline and files to collect, and *Nightly* adds 22 Hack cards.
+- **Robots with a temper**: three levels, and HAL 9000 does not play like Bender.
+- **Everything is drawn by the code**: cards, machines and circuit boards. There are no pictures to load, and the sounds are synthesised.
 
-## Play
+## Play online with friends
 
-You need Node.js 18 or later.
+The browser version above is for solo games. Online rooms need the small server that comes with the game, and Node.js 18 or later:
 
 ```sh
 npm install
 npm start     # http://localhost:8080
 ```
 
-To play with friends, host the server anywhere that runs Node: [how to host it](docs/DEVELOPMENT.md).
+Host it anywhere that runs Node and share its address: [how to host it](docs/DEVELOPMENT.md#play-online-with-friends).
 
 ## Read more
 
@@ -45,4 +46,4 @@ To play with friends, host the server anywhere that runs Node: [how to host it](
 - [Run it, test it, release it](docs/DEVELOPMENT.md)
 - [Sources and licences](docs/CREDITS.md)
 
-The pages load their fonts from Google Fonts. The fonts keep their own free licence. The code and the rest of the content have no open licence: all rights reserved.
+The fonts keep their own free licence. The code and the rest of the content have no open licence: all rights reserved.

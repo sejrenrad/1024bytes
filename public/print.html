@@ -3,67 +3,122 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>1024 Bytes — Print &amp; Play</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700;800&family=Oswald:wght@500;700&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<title>1024 Bytes à imprimer</title>
+<link rel="icon" href="img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/base.css">
 <style>
-  :root { --bg: #0d1117; --fg: #e6edf3; --muted: #8b949e; }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--fg); font-family: 'Space Grotesk', system-ui, sans-serif; }
-  header { padding: 24px 16px; max-width: 1100px; margin: auto; }
-  h1 { font-family: 'JetBrains Mono', monospace; margin: 0 0 6px; }
-  p { color: var(--muted); margin: 0 0 12px; }
-  .bar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
-  button, a.btn { font: inherit; background: #39d98a; color: #0d1117; border: 0; border-radius: 8px; padding: 9px 16px; font-weight: 700; cursor: pointer; text-decoration: none; }
-  label { color: var(--muted); font-size: 14px; display: flex; gap: 6px; align-items: center; }
-  .sheet { display: grid; grid-template-columns: repeat(auto-fill, 63mm); gap: 2mm; justify-content: center; padding: 16px; }
-  .card { width: 63mm; height: 88mm; }
-  .card svg { width: 100%; height: 100%; display: block; }
-  .legend { font-size: 12px; color: var(--muted); text-align: center; font-family: 'JetBrains Mono', monospace; }
+  html, body { height: auto; }
+  body { background: var(--paper); }
+  .head { padding: 32px 24px 26px; background: var(--night); color: #fff; --focus: #ffd35c; }
+  .head > div { max-width: 205mm; margin: 0 auto; }
+  .head h1 { font-size: 34px; font-weight: 900; }
+  .head p { margin-top: 8px; max-width: 62ch; }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 26px; margin-top: 20px; }
+  .bar label { display: flex; align-items: center; gap: 9px; min-height: 44px; font-weight: 600; cursor: pointer; }
+  .bar input { width: 22px; height: 22px; margin: 0; accent-color: var(--orange); }
+  .bar a { display: inline-flex; align-items: center; min-height: 44px; color: #fff; font-weight: 600; }
+  .page { width: 210mm; min-height: 297mm; margin: 8mm auto; padding: 14.5mm 10.5mm; background: #fff; box-shadow: var(--shadow); }
+  .cards { display: grid; grid-template-columns: repeat(3, 63mm); grid-auto-rows: 88.2mm; align-content: start; }
+  .cards .card-svg { width: 63mm; height: 88.2mm; }
+  .cards > div { outline: .15mm solid #c3cac8; }
+  .memo { font-size: 11.8pt; }
+  .memo h2 { margin: 5.5mm 0 2.4mm; font-size: 16pt; font-weight: 850; }
+  .memo > h2:first-child { margin-top: 0; font-size: 25pt; }
+  .memo table { width: 100%; border-collapse: collapse; }
+  .memo th, .memo td { padding: 1.35mm 3mm 1.35mm 0; border-top: .2mm solid var(--edge); text-align: left; vertical-align: middle; font-weight: 600; }
+  .memo th { font-weight: 700; color: var(--ink-2); border: 0; }
+  .memo td span { display: flex; align-items: center; gap: 2.5mm; }
+  .memo td span svg { width: 9.5mm; flex: none; }
+  .memo li { margin: 1mm 0; }
+  .memo ol, .memo ul { padding-left: 6mm; }
+  .memo .pts td:last-child { text-align: right; font-weight: 800; white-space: nowrap; }
+  .memo .two { display: grid; grid-template-columns: 60mm 1fr; gap: 0 7mm; }
+  .memo .goal { padding-right: 1mm; font-size: 10pt; font-weight: 500; line-height: 1.15; color: var(--ink-2); }
+  .memo .pts td:first-child, .memo .hack td:first-child { white-space: nowrap; }
+  .memo .pts td:last-child { padding-right: 0; }
+  .memo .hack td { padding-block: 2.6mm; }
+  .memo .hack td:last-child { padding-right: 0; font-weight: 500; }
+  .memo p { margin-top: 5mm; }
+  @media screen and (max-width: 820px) { .page { zoom: .43; } }
+  @page { size: A4; margin: 0; }
   @media print {
-    body { background: #fff; }
-    header { display: none; }
-    .sheet { padding: 0; gap: 0; grid-template-columns: repeat(3, 63mm); }
-    .card { break-inside: avoid; outline: 0.2mm dashed #bbb; }
-    @page { size: A4; margin: 10mm; }
+    body { background: none; }
+    .head { display: none; }
+    .page { margin: 0; box-shadow: none; min-height: 296mm; break-after: page; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   }
 </style>
 </head>
 <body>
-<header>
-  <h1>&gt; 1024 Bytes — Print &amp; Play</h1>
-  <p>Les 106 cartes du jeu au format poker (63 × 88 mm), 9 par page A4. Imprimez, découpez, jouez hors-ligne.</p>
+<header class="head"><div>
+  <h1>1024 Bytes à imprimer</h1>
+  <p>Format poker, 63 × 88 mm, neuf cartes par page A4. Imprimez à 100 %, sans « ajuster à la page », puis découpez.</p>
   <div class="bar">
-    <button onclick="print()">Imprimer</button>
-    <label><input type="checkbox" id="unique"> Un exemplaire de chaque (aperçu)</label>
-    <label><input type="checkbox" id="backs"> Ajouter les dos</label>
-    <label><input type="checkbox" id="hacker"> Cartes du mode Hacker (+15)</label>
-    <a class="btn" href="./" style="background:#30363d;color:#e6edf3">← Retour au jeu</a>
+    <button class="btn btn-go" id="go">Imprimer</button>
+    <label><input type="checkbox" id="hacker"> Les 22 cartes Hack</label>
+    <label><input type="checkbox" id="backs"> Les dos, pour imprimer en recto verso</label>
+    <label><input type="checkbox" id="unique"> Un seul exemplaire de chaque</label>
+    <a href="./">Retour au jeu</a>
   </div>
-</header>
-<main class="sheet" id="sheet"></main>
+  <p id="count" class="num" role="status"></p>
+</div></header>
+<main id="sheets"></main>
 <script type="module">
-  import { CARD_TYPES } from './js/cards.js';
-  import { cardSVG, cardBackSVG } from './js/art.js';
-  const sheet = document.getElementById('sheet');
-  const unique = document.getElementById('unique');
-  const backs = document.getElementById('backs');
-  const params = new URLSearchParams(location.search);
-  if (params.has('unique')) unique.checked = true;
+  import { CARD_TYPES, FAMILIES } from './js/cards.js';
+  import { SCORING } from './js/engine.js';
+  import { CONTRACTS } from './js/contracts.js';
+  import { cardSVG, cardBackSVG } from './js/art/card-art.js';
+  import { emblemSVG } from './js/art/emblems.js';
+
+  const $ = (id) => document.getElementById(id);
+  const N = (t) => CARD_TYPES[t].name;
+
+  const memo = () => `<section class="page memo">
+    <h2>1024 Bytes, l’aide-mémoire</h2>
+    <ol>
+      <li>Chacun reçoit 6 cartes. À son tour : piocher une carte, puis en jouer une ou en jeter une.</li>
+      <li>Un ALLOW ouvre la connexion, puis des Transferts jusqu’à 1024 bytes tout rond. À quatre : 768.</li>
+      <li>Une botte protège toute la manche et fait rejouer. Sortie de la main contre une attaque, c’est un Hotfix.</li>
+      <li>Deux Transferts identiques, sauf la Fibre, peuvent partir ensemble. Deux Fibres au maximum par manche.</li>
+    </ol>
+    <h2>Attaques et parades</h2>
+    <table><tr><th>Attaque</th><th>Parade</th><th>Botte</th></tr>${Object.values(FAMILIES).map((f) => `<tr>${[f.hazard, f.remedy, f.safety].map((t) => `<td><span>${emblemSVG(t)}${N(t)}</span></td>`).join('')}</tr>`).join('')}</table>
+    <div class="two"><div><h2>Points</h2><table class="pts">${[
+      ['Chaque byte transféré', 1], ['Chaque botte', SCORING.safety], ['Les quatre bottes', SCORING.allSafeties], ['Chaque Hotfix', SCORING.coupFourre],
+      ['Transfert terminé', SCORING.tripCompleted], ['Sans carte Fibre', SCORING.safeTrip], ['Pioche épuisée', SCORING.delayedAction], ['Adversaires à zéro', SCORING.shutout], ['Overclocking réussi', SCORING.extension],
+    ].map(([l, p]) => `<tr><td>${l}</td><td>+${p}</td></tr>`).join('')}</table></div>
+    <div><h2>Contrats, deux par manche</h2><table class="pts">${Object.values(CONTRACTS).map((c) => `<tr><td>${c.name}</td><td class="goal">${c.desc}</td><td>+${c.pts}</td></tr>`).join('')}</table></div></div>
+  </section>`;
+
+  // Les cartes Hack ne portent pas leur effet : sans cette page, le jeu imprimé serait injouable avec elles.
+  const hackMemo = () => `<section class="page memo">
+    <h2>1024 Bytes, les cartes Hack</h2>
+    <table class="hack"><tr><th>Carte</th><th>Nombre</th><th>Effet</th></tr>${Object.values(CARD_TYPES).filter((c) => c.hacker).map((c) => `<tr><td>${c.name}</td><td>${c.count}</td><td>${c.effect}</td></tr>`).join('')}</table>
+    <h2>Sans ordinateur</h2>
+    <p>Captcha : l’attaquant choisit un mot de huit lettres. La cible l’épelle à l’envers sans se tromper, ou passe son tour.</p>
+    <p>Proxy : montrez-le dès qu’on vous attaque. L’attaque repart chez son expéditeur, et le Proxy va dans la corbeille.</p>
+    <p>Les événements réseau et la Hotline n’existent que dans la version à l’écran.</p>
+  </section>`;
+
   function render() {
-    let html = '';
-    let n = 0;
+    const list = [];
     for (const [type, d] of Object.entries(CARD_TYPES)) {
-      if (d.hacker && !document.getElementById('hacker').checked) continue;
-      const count = unique.checked ? 1 : d.count;
-      for (let i = 0; i < count; i++) { html += `<div class="card">${cardSVG(type)}</div>`; n++; }
+      if (d.hacker && !$('hacker').checked) continue;
+      for (let i = 0; i < ($('unique').checked ? 1 : d.count); i++) list.push(type);
     }
-    if (backs.checked) for (let i = 0; i < Math.min(n, 9); i++) html += `<div class="card">${cardBackSVG()}</div>`;
-    sheet.innerHTML = html;
+    // L'aide-mémoire vient en dernier : en recto verso, chaque page de dos tombe ainsi derrière sa page de cartes.
+    let html = '';
+    for (let i = 0; i < list.length; i += 9) {
+      html += `<section class="page cards">${list.slice(i, i + 9).map((t) => `<div>${cardSVG(t)}</div>`).join('')}</section>`;
+      // Toujours neuf dos : une page incomplète serait en miroir une fois la feuille retournée.
+      if ($('backs').checked) html += `<section class="page cards">${`<div>${cardBackSVG()}</div>`.repeat(9)}</section>`;
+    }
+    $('sheets').innerHTML = html + memo() + ($('hacker').checked ? hackMemo() : '');
+    $('count').textContent = `${list.length} cartes et un aide-mémoire, sur ${$('sheets').children.length} pages.`;
   }
-  unique.onchange = backs.onchange = document.getElementById('hacker').onchange = render;
-  if (params.has('back')) backs.checked = true;
+  // Les options peuvent aussi venir de l'adresse : print.html?hacker&backs&unique
+  const asked = new URLSearchParams(location.search);
+  ['hacker', 'backs', 'unique'].forEach((id) => { $(id).checked = asked.has(id); $(id).onchange = render; });
+  $('go').onclick = () => print();
   render();
 </script>
 </body>

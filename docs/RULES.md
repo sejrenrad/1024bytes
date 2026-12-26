@@ -9,85 +9,98 @@ The names on the cards are in French, or in the English of computer people.
 | Mille Bornes | 1024 Bytes | Copies |
 |---|---|---|
 | 25 / 50 / 75 / 100 / 200 km | 16 Dial-up / 32 ADSL / 64 Câble / 128 Wi-Fi / 256 Fibre | 10 / 10 / 10 / 12 / 4 |
-| Stop → Roll | **DENY** (over-zealous filtering) → **ALLOW** | 5 → 14 |
-| Speed limit → End of limit | **Bandwidth Throttle** → **Bandwidth Upgrade** | 4 → 6 |
+| Stop → Roll | **DENY** → **ALLOW** | 5 → 14 |
+| Speed limit → End of limit | **Throttle** → **Upgrade** | 4 → 6 |
 | Out of gas → Gasoline | **Panne de courant** (power cut) → **Groupe électrogène** (generator) | 3 → 6 |
 | Flat tire → Spare tire | **System Crash** → **Restauration** (backup) | 3 → 6 |
 | Accident → Repairs | **Coup de pelleteuse** (excavator) → **Réparation fibre** (fibre splice) | 3 → 6 |
-| Right of way | **Accès prioritaire** (`root`) | 1 |
-| Extra tank | **Onduleur** (UPS) | 1 |
-| Puncture-proof | **Hot Standby** | 1 |
-| Driving ace | **Redondance** (redundancy) | 1 |
+| The four safeties | **Accès root**, **Onduleur** (UPS), **Hot Standby**, **Redondance** (redundancy) | 1 each |
 
-## The rules in short
+That is 106 cards. The Hack set adds 22 more:
 
-- On your turn, **draw** a card (click the draw pile or press `Space`, or let the settings draw for you), then **play** a card or **throw one away**.
-- When the draw pile is empty, the **discard pile is shuffled back in**, three times per round at most. After that, the round ends when the hands are empty.
-- You need an open connection to transfer bytes: play an `ALLOW` at the start, and another one after each repair.
-- You can only attack a player who is **connected**. A *Throttle* limits its target to cards of 16 or 32 bytes, but does not stop them.
-- You cannot go past the target, and you can only play two Fibre cards (256) per round.
-- You do not draw at the start of your turn if you already hold seven cards or more.
-- A **safety** protects you for good against its family of attacks, and gives you another turn.
-- **Hotfix** (the *coup fourré*): if someone attacks you while you hold the matching safety, it plays itself at once. You score 300 points more and the turn is yours.
-- **Target**: 1024 bytes with two or three players, 768 with four. With four players, whoever reaches 768 can declare the **extension** to 1024 (+200 points if they make it).
-- **Score**, as in the official rules of Mille Bornes:
-  - one point per byte transferred;
-  - 100 points per safety, and 300 more for all four;
-  - 300 points per Hotfix;
-  - 400 points for a completed transfer, plus the bonuses: delayed action, no Fibre, shutout, extension.
-- A match lasts one round (*Éclair*), or runs to 2,500 or 5,000 points.
+| Card | Copies | Effect |
+|---|---|---|
+| Ctrl+Z | 3 | Undoes the last attack against you |
+| Proxy | 2 | Held in hand, sends the next attack back to its author |
+| VPN | 2 | Nobody can target you until your next turn |
+| Mise à jour (update) | 3 | Draw two cards, then play again |
+| Phishing | 3 | Steals a random card from an opponent |
+| DDoS | 2 | Every connected opponent loses their ALLOW |
+| Captcha | 3 | On their next turn, the target has to prove they are not a robot, or skip it |
+| Fork | 2 | Copies the last transfer card played at the table |
+| Perte de paquets (packet loss) | 2 | The target loses their last transfer card, unless it is a Fibre |
 
-## Files: what happens at the end of the upload?
+## A round
 
-In each round, every player gets a **secret file** to upload (`chat.gif`, `rickroll.mp3`, `doom.wad`, `virus.exe`…). Its pixel art **loads line by line** as you progress, like a JPEG on a 56k modem, and everybody sees what the others are sending.
+The target is 1024 bytes with two or three players, and 768 with four. On your turn, draw a card, then play one, throw one away, or pass if you hold six or fewer.
 
-When an upload is complete, the file **runs**: a retro window opens, with an animation and a jingle of its own. It also has an **effect in the next round**:
+- You need an `ALLOW` to open your connection, and another one after each repair.
+- Attacks only hit players who are connected. *Throttle* does not cut its target off: it caps them at 32 bytes per turn.
+- You cannot overshoot the target, nor play more than two Fibre cards in a round.
+- A **safety** protects you for the whole round, scores 100 points and gives you another turn.
+- **Hotfix**, the *coup fourré*: keep a safety in hand, and it plays itself when someone attacks you with the card it counters. It is worth 300 points more, and the turn is yours.
+- When the draw pile runs out, the discard pile is shuffled back in, up to three times per round.
 
-| Effect | Files |
+## Score
+
+| | Points |
 |---|---|
-| One more card in hand | `chat.gif`, `nyan.gif` |
-| Start connected (ALLOW already played) | `firmware.bin`, `backup_final_v2_DEFINITIF.zip` |
-| A 32-byte head start | `tetris.exe`, `doom.wad` |
-| Every opponent is throttled | `rickroll.mp3`, `virus.exe` |
+| Each byte transferred | 1 |
+| Each safety | 100 |
+| All four safeties | 300 |
+| Each Hotfix | 300 |
+| Each contract | 100 or 150 |
+| Transfer completed | 400 |
+| … without any Fibre card | 300 |
+| … after the draw pile ran out | 300 |
+| … while every opponent is at zero | 500 |
+| … after an Overclocking | 200 |
 
-Files are common, rare or legendary. The ones you complete join your collection, which you can open from the home page under **~/Téléchargements**.
+A match lasts one round, or runs to 2,500 or 5,000 points.
 
-## Options
+## The additional rules
 
-Each option can be switched on or off when a game starts, in the solo menu or in the host's settings online:
+Three presets choose which of them apply, and each rule can also be switched on or off on its own.
 
-- **Files and effects**: see above.
-- **Network events**: every five to eight turns around the table, an incident hits everybody (DNS outage, maintenance, off-peak hours, Friday deployment, migration to the cloud, intern in the server room, hardware delivery).
-- **Hacker mode**: 15 more cards.
-  - **Ctrl+Z** undoes the last attack against you.
-  - **Proxy** sends the next attack back to its author by itself.
-  - **VPN** makes you untouchable until your next turn.
-  - **Mise à jour** (update) draws two cards and plays again.
-  - **Phishing** steals a random card.
-  - **DDoS** makes every opponent lose their ALLOW.
-- **Hotline**: when you cannot transfer, you can call support instead of throwing a card away. A random card from your hand, never a safety, goes to support:
-  - 60% of the time, nobody answers and the card goes to the discard pile;
-  - 40% of the time, it is exchanged for another one, which you discover when it arrives. A competent agent (six times out of ten) sends the card that gets you going again; the others get it wrong.
+| Preset | What is in it |
+|---|---|
+| **Stable** | The rules of Mille Bornes and nothing else |
+| **Bêta** | All the additional rules below |
+| **Nightly** | The same, plus the 22 Hack cards |
 
-  On average, one call in four puts you back online.
-- **Commentator**: a voice-over comments on the highlights, in writing.
+- **Bonding** (*agrégation*): two identical transfer cards, Fibre aside, can leave in the same turn. The sum counts against a Throttle, so two 16s pass and two 32s do not.
+- **Contracts**: two public goals per round, out of ten, such as playing a 16, a 32, a 64 and a 128, or reaching halfway without attacking anyone. The first player to fill one takes its points.
+- **Network events**: the first one comes after three or four turns around the table, the next ones every five to eight. One of nine incidents hits everybody: a DNS outage, an intern loose in the server room, a firewall left wide open, and so on.
+- **Hotline**: when your connection is down, call support instead of playing. It costs a random card, never a safety, and four times out of ten somebody answers with another one. Six times out of ten, that one is the card you need.
+- **Files**: each player sends a file whose pixel art loads as they progress. Sending it in full gives an advantage in the next round, and adds it to a collection of eight:
+
+  | Advantage | Files |
+  |---|---|
+  | One more card in hand | `chat.gif`, `nyan.gif` |
+  | Start connected | `firmware.bin`, `backup_final_v2_DEFINITIF.zip` |
+  | A 32-byte head start | `tetris.exe`, `doom.wad` |
+  | Every opponent is throttled | `rickroll.mp3`, `virus.exe` |
+
+- **Overclocking** (the *extension* of the original): when the target is lower than 1024, whoever reaches it can cash in, or raise it to 1024 for the whole table.
+
+## Playing
+
+Tap a card and pick an action in the panel, or drag the card to a lane or to the bin. Double-clicking plays it straight away when its target is obvious.
+
+| Key | Action |
+|---|---|
+| `Space` | Draw |
+| `1` to `9` | Select a card |
+| `Enter` / `Delete` | Play it / throw it away |
+| `Shift` + `←` `→` | Move it within your hand |
+| `C` | Ask for advice |
+| `P` | Pass |
+| `T` | Sort your hand |
+| `H` / `J` | Cheat sheet / system log |
+| `Esc` | Cancel |
 
 ## The robots
 
-The level (*Stagiaire*, *Sysadmin*, *BOFH*) sets the skill. The name sets the temper:
+The level sets the skill. *Stagiaire* (the intern) plays carelessly, *Sysadmin* follows a sound method, and *BOFH* imagines the cards it cannot see and plays the round ahead several times before each decision. It never looks at your hand.
 
-- HAL 9000 strikes when you are about to finish;
-- Skynet attacks all the time;
-- Bender takes revenge on whoever attacked him;
-- Deep Blue and GLaDOS keep their safeties for a Hotfix;
-- ELIZA would rather talk.
-
-Each robot has its own lines (“I'm sorry, Dave.”).
-
-## Controls
-
-- **Mouse**: click a card to select it, then click the target or use the action bar. You can also drag the card onto its target, or double-click to play it straight away.
-- **Keyboard**: `1`–`7` select a card, `Enter` plays it, `Delete` throws it away, `Shift`+`←`/`→` move it in your hand, `H` opens or closes the cheat sheet, `Esc` cancels.
-- **Touch**: tap, drag, and press for a moment to read a card.
-- **Tidy your hand**: drag a card inside your hand, even during the others' turns, or use the sort button.
-- **Cheat sheet** (button at the top right): attack, remedy and safety, in pictures. When you are stuck, the action bar also says which card you need.
+The name sets the temper. HAL 9000 strikes when you get close, Skynet attacks all the time, Bender holds grudges, Deep Blue saves its safeties for a Hotfix, and each of the twelve robots has its own lines.

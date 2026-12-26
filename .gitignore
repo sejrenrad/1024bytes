@@ -1,4 +1,5 @@
 node_modules/
 
-# Fabriqué par le workflow : les cartes à imprimer
+# Fabriqués par tools/site.mjs et par le workflow
+_site/
 *.pdf

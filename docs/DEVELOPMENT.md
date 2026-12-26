@@ -2,56 +2,62 @@
 
 **English** · [Français](fr/DEVELOPMENT.md) · [Back to the README](../README.md)
 
-You need Node.js 18 or later. There is no build step: the client is plain JavaScript (ES modules), and the cards are drawn as SVG by the code, without any image file.
+You need Node.js 18 or later. There is no build step: the pages are plain JavaScript (ES modules), HTML and CSS.
 
 ```sh
 npm install
 npm start            # http://localhost:8080, or PORT=3000 npm start
-npm test             # robots against robots
+npm test             # the rules, online play, robots against robots
 ```
 
 ## Play online with friends
 
-Host the server on anything that runs Node (Render, Fly.io, a VPS…) and share its address. Behind a reverse proxy, allow the WebSocket upgrade on `/ws`.
+Host `server.js` anywhere that runs Node and share its address. Behind a reverse proxy, allow the WebSocket upgrade on `/ws`. On a home network, `http://<address of the computer>:8080` is enough.
 
-The server is authoritative: a client only receives its own hand, and what is public at the table.
+The server is authoritative: a client only ever receives its own hand and what is public at the table.
 
 ## Test it
 
-`npm test` plays thousands of rounds between robots and checks after each move that the game stays consistent. These simulations were also used to tune the targets. With the discard pile shuffled back in, more than 95% of the rounds are completed. With four players on their own, aiming for 1024 bytes completes only 72% of them, hence the target of 768 with an extension.
+`npm test` checks the rules one by one, plays online matches against a real server, and runs robots against each other while checking after every move that no card is lost or duplicated.
 
-The odds of the hotline are set in `HOTLINE` (`public/js/engine.js`), and `node test/hotline.js` measures the results. `node test/levels.js` compares the levels of the robots.
-
-For debugging, `/?speed=0.1` speeds the robots up in solo games.
+`node test/levels.js` measures how far apart the robot levels are, and `node test/hotline.js` does the same for the hotline. For debugging, `/?speed=0.1` speeds the robots up in solo games.
 
 ## Print the cards
 
-`print.html` lays out the 106 cards at poker size (63 × 88 mm), nine to an A4 page. Boxes add the card backs and the hacker cards.
+`print.html` lays the cards out nine to an A4 page, at poker size (63 × 88 mm), with a cheat sheet. Boxes add the Hack cards and the card backs, for double-sided printing. The address can tick them too: `print.html?hacker&backs`.
+
+## The pictures
+
+`node tools/screenshots.mjs` takes the pictures of the README again, from the real game. It needs Chrome or Chromium. Run it when the looks change.
 
 ## Release it
 
-On every push to `main`, GitHub Actions ([`build.yml`](../.github/workflows/build.yml)) runs the tests and prints the cards to a PDF. When the version in `package.json` is new, it releases it with that PDF.
+On every push to `main`, GitHub Actions ([`build.yml`](../.github/workflows/build.yml)) runs the tests, prints the cards to a PDF and updates the website. The website is the solo game, prepared by `node tools/site.mjs`; it goes online only if the repository is public.
+
+To release an update, raise `version` in `package.json` and `package-lock.json`. The workflow publishes the new version by itself, with the PDF. Its notes are the message of the commit that raised the version.
+
+Solo games are saved in the browser. If the format of a save changes, raise `SAVE_VERSION` in `public/js/session.js` and convert the old one there, so that nobody loses a game.
 
 ## What is where
 
 ```
-server.js               static files and WebSocket rooms (ws)
+server.js              static files and WebSocket rooms
 public/
-  index.html            the interface: home, room, table
-  print.html            the printable cards
-  css/style.css
-  js/cards.js           the 106 cards                       ┐
-  js/engine.js          the rules: pure, state is JSON      │
-  js/bot.js             the robots, three levels            │
-  js/host.js            runs a match: robots, timers        │ shared by the
-  js/files.js           the files: pixel art, effects       │ browser and
-  js/events.js          the network events                  │ the server
-  js/personas.js        tempers and lines of the robots     │
-  js/commentary.js      the commentator                     ┘
-  js/session.js         local session (solo) or remote one (WebSocket)
-  js/payload.js         thumbnails, the window that runs a file, the collection
-  js/art.js             SVG drawings of the cards, avatars, icons
-  js/audio.js           synthesised sound effects (WebAudio)
-  js/app.js             screens, rendering, interactions, animations
-test/                   simulations between robots
+  js/cards.js          the 128 cards                       ┐
+  js/engine.js         the rules: pure, state is JSON      │
+  js/contracts.js      contracts                           │ shared by the
+  js/events.js         network events                      │ browser and
+  js/files.js          the files players send              │ the server
+  js/bot.js            robots and advice                   │
+  js/personas.js       their tempers and lines             │
+  js/commentary.js     the commentator                     │
+  js/host.js           runs a match: turns, timers, robots ┘
+  js/session.js        solo session, with its save, or online session
+  js/app.js            wires the screens to the session
+  js/ui/               screens, dialogs, animations
+  js/art/              cards, emblems, machines, boards, LCD and LED displays
+  css/                 base, home, table, sheets
+  print.html           the printable cards
+test/                  rules, online play, simulations
+tools/                 the website and the pictures of the README
 ```

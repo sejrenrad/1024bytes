@@ -2,23 +2,25 @@
 // Le même code tourne dans le navigateur (solo) et sur le serveur (en ligne).
 
 import { createMatch, applyAction, decideExtension, nextRound, viewFor, total, goal } from './engine.js';
-import { chooseAction, chooseExtension } from './bot.js';
+import { chooseAction, chooseExtension, solveCaptcha, suggest } from './bot.js';
+import { CARD_TYPES } from './cards.js';
 import { personaQuip } from './personas.js';
 import { snapshot, comment } from './commentary.js';
 
 const QUIP_COOLDOWN = 3500; // une réplique de robot au plus toutes les 3,5 s
 
 // Rythme des robots : on laisse à l'humain le temps de voir chaque action.
-const BOT_DRAW_DELAY = [700, 950];   // début de tour → pioche
-const BOT_DELAY = [1300, 1800];      // pioche → carte jouée
-const CF_EXTRA_DELAY = 2200;         // après un Hotfix (splash)
+const BOT_DRAW_DELAY = [550, 800];    // début de tour → pioche
+const BOT_DELAY = [1200, 1700];       // pioche → carte jouée
+const BOT_CAPTCHA_DELAY = [2200, 3000]; // un robot devant un Captcha, ça réfléchit
+const CF_EXTRA_DELAY = 2000;          // après un Hotfix, le temps de le savourer
 const DISCONNECT_GRACE = 15000;
 
 export class GameHost {
   /**
    * @param {object} o
    * @param {{id:string,name:string,isBot:boolean,level?:string,avatar?:string}[]} o.seats
-   * @param {{targetScore:number,target?:number,turnTimer?:number}} o.settings
+   * @param {{targetScore:number,target?:number,turnTimer?:number,copilot?:boolean}} o.settings
    * @param {(seatIdx:number, msg:object)=>void} o.send
    * @param {number} [o.speed] multiplicateur de délai des robots (1 = normal)
    */
@@ -44,10 +46,22 @@ export class GameHost {
       events: st.events !== false,
       hacker: !!st.hacker,
       hotline: st.hotline !== false,
+      bonding: st.bonding !== false,
+      contracts: st.contracts !== false,
     });
     this.memo = {};
     this.lastQuipAt = 0;
     this.prevSnap = snapshot(this.state);
+    this.push();
+  }
+
+  /** Reprend une partie là où elle s'était arrêtée (état produit par `start`, puis sauvegardé). */
+  resume(state) {
+    this.state = state;
+    this.memo = {};
+    this.lastQuipAt = 0;
+    this.prevSnap = snapshot(state);
+    if (state.phase === 'roundOver') this.ready = new Set(this.seats.map((st, i) => (st.isBot ? i : -1)).filter((i) => i >= 0));
     this.push();
   }
 
@@ -76,6 +90,10 @@ export class GameHost {
         return;
       case 'emote':
         this.emote(seatIdx, String(msg.text || '').slice(0, 60));
+        return;
+      case 'advice':
+        if (this.settings.copilot === false || s.phase !== 'play' || s.current !== seatIdx) return;
+        this.send(seatIdx, { t: 'advice', seq: s.seq, ...suggest(s, seatIdx) });
         return;
       default:
         return;
@@ -116,18 +134,17 @@ export class GameHost {
       const line = comment(prev, s, this.memo);
       if (line) {
         s.seq += 1;
-        s.log.push({ seq: s.seq, kind: 'comment', text: `🎙 ${line}` });
+        s.log.push({ seq: s.seq, kind: 'comment', text: line });
       }
     }
 
     // Répliques des robots, selon leur personnalité
     if (la?.type === 'play' && la.card) {
-      const cat = la.card.type.startsWith('d') && la.card.type.length <= 4 ? 'distance' : null;
       if (la.coupFourre || la.proxied) this.quip(la.target, 'hotfix', 0.85, 700);
-      else if (la.target != null && la.target !== la.by && ['deny', 'throttle', 'blackout', 'crash', 'digger', 'phishing'].includes(la.card.type)) {
+      else if (la.target != null && la.target !== la.by) {
         if (!this.quip(la.target, 'attacked', 0.4, 1100)) this.quip(la.by, 'attack', 0.3, 500);
       }
-      if (cat) {
+      if (CARD_TYPES[la.card.type].cat === 'distance') {
         const rem = goal(s) - total(s.players[la.by]);
         this.memo.botClose ||= {};
         this.memo.panic ||= {};
@@ -191,8 +208,10 @@ export class GameHost {
     this.seats.forEach((seat, i) => {
       if (seat.isBot) return;
       const view = viewFor(s, i);
-      view.turnDeadline = this.deadline;
+      view.turnLeft = this.deadline ? Math.max(0, this.deadline - Date.now()) : null;
+      view.turnTime = (this.settings.turnTimer || 0) * 1000;
       view.ready = [...this.ready];
+      view.copilot = this.settings.copilot !== false;
       view.seats = this.seats.map((st) => ({ id: st.id, isBot: st.isBot, level: st.level, connected: st.connected }));
       this.send(i, { t: 'state', view });
     });
@@ -203,7 +222,7 @@ export class GameHost {
     this.timer = null;
     this.deadline = null;
     const s = this.state;
-    if (s.phase !== 'play' && s.phase !== 'extension') {
+    if (s.phase !== 'play' && s.phase !== 'extension' && s.phase !== 'captcha') {
       // Joueurs déconnectés : on ne les attend pas pour la manche suivante.
       if (s.phase === 'roundOver') {
         const waitingOnlyOffline = this.seats.every((st, i) => st.isBot || this.ready.has(i) || !st.connected);
@@ -218,7 +237,7 @@ export class GameHost {
     const la = s.lastAction;
     const extra = la?.coupFourre ? CF_EXTRA_DELAY : 0;
     if (seat.isBot) {
-      const range = s.mustDraw ? BOT_DRAW_DELAY : BOT_DELAY;
+      const range = s.phase === 'captcha' ? BOT_CAPTCHA_DELAY : s.mustDraw ? BOT_DRAW_DELAY : BOT_DELAY;
       const d = (range[0] + Math.random() * (range[1] - range[0]) + extra) * this.speed;
       this.timer = setTimeout(() => this.autoplay(i, seat.level || 'normal'), d);
       return;
@@ -237,25 +256,20 @@ export class GameHost {
     }
   }
 
+  /** Joue à la place du siège `i` : robot, humain absent ou chrono écoulé. */
   autoplay(i, level, timedOut = false) {
     const s = this.state;
     if (s.current !== i) return;
-    if (s.phase === 'extension') {
-      decideExtension(s, i, timedOut ? false : chooseExtension(s, i, level));
-    } else if (s.phase === 'play' && s.mustDraw) {
-      applyAction(s, i, { type: 'draw' });
-      // Humain absent / chrono écoulé : on enchaîne directement sur le coup
-      if (!this.seats[i].isBot) {
-        const r = applyAction(s, i, chooseAction(s, i, level));
-        if (!r.ok) return;
-        if (timedOut) this.send(i, { t: 'toast', message: 'Temps écoulé : le pilote automatique a joué pour vous.' });
-      }
-    } else if (s.phase === 'play') {
-      const a = chooseAction(s, i, level);
-      const r = applyAction(s, i, a);
-      if (!r.ok) return;
-      if (timedOut) this.send(i, { t: 'toast', message: 'Temps écoulé : le pilote automatique a joué pour vous.' });
+    let res = { ok: true };
+    if (s.phase === 'extension') res = decideExtension(s, i, timedOut ? false : chooseExtension(s, i, level));
+    else if (s.phase === 'captcha') res = applyAction(s, i, { type: 'captcha', picks: timedOut ? [] : solveCaptcha(s, level) });
+    else if (s.phase === 'play' && s.mustDraw && this.seats[i].isBot) res = applyAction(s, i, { type: 'draw' });
+    else if (s.phase === 'play') {
+      if (s.mustDraw) applyAction(s, i, { type: 'draw' }); // humain absent : pioche et coup d'un seul geste
+      res = applyAction(s, i, chooseAction(s, i, level));
     } else return;
+    if (!res.ok) return;
+    if (timedOut) this.send(i, { t: 'toast', message: 'Temps écoulé : un robot a joué pour vous.' });
     this.afterMove();
   }
 }

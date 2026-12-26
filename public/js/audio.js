@@ -72,6 +72,12 @@ const SFX = {
     for (let i = 0; i < n; i++) tone(520 + i * 140, i * 0.06, 0.07, { vol: 0.13 });
     noise(0, 0.08, { vol: 0.15, freq: 3000 });
   },
+  bond: () => {
+    // Deux débits qui montent ensemble
+    for (let i = 0; i < 4; i++) { tone(440 + i * 130, i * 0.06, 0.08, { vol: 0.11 }); tone(660 + i * 195, i * 0.06 + 0.02, 0.08, { type: 'triangle', vol: 0.12 }); }
+    noise(0, 0.12, { vol: 0.14, freq: 2400 });
+  },
+  contract: () => [659, 880, 1109].forEach((f, i) => tone(f, i * 0.09, 0.28, { type: 'triangle', vol: 0.17 })),
   dialup: () => {
     // Clin d'œil : le crissement du modem 56k
     tone(1375, 0, 0.18, { type: 'sine', vol: 0.12 });

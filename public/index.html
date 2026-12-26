@@ -3,153 +3,111 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>1024 Bytes — le Mille Bornes des geeks</title>
-<meta name="description" content="Jeu de cartes multijoueur façon Mille Bornes, version informatique : transférez 1024 bytes avant vos adversaires. En ligne ou en solo contre des robots.">
-<meta name="theme-color" content="#0b0f1a">
+<title>1024 Bytes</title>
+<meta name="description" content="Le Mille Bornes en version informatique : envoyez vos 1024 bytes avant vos adversaires, en ligne ou en solo contre des robots.">
+<meta name="theme-color" content="#14181c">
 <link rel="icon" href="img/favicon.svg" type="image/svg+xml">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700;800&family=Oswald:wght@500;700&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css">
+<link rel="preload" href="fonts/recursive-sans.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/home.css">
+<link rel="stylesheet" href="css/table.css">
+<link rel="stylesheet" href="css/sheets.css">
 </head>
 <body>
-<div id="app">
 
-  <!-- ============================================================ ACCUEIL -->
-  <section id="screen-home" class="screen active" aria-label="Accueil">
-    <div class="home">
-      <div class="home-hero">
-        <pre class="boot" id="boot" aria-hidden="true"></pre>
-        <h1 class="logo"><span class="logo-num">1024</span><span class="logo-word">BYTES</span></h1>
-        <p class="tagline">Le Mille Bornes des geeks. Transférez vos <strong>1024 bytes</strong> avant les autres… et sabotez leur connexion au passage.</p>
-        <div class="hero-cards" id="heroCards" aria-hidden="true"></div>
-      </div>
+<!-- ================================================================ ACCUEIL -->
+<section id="screen-home" class="screen active" aria-label="Accueil">
+  <div class="home" data-board="0">
+    <div class="board" id="homeBoard" aria-hidden="true"></div>
 
-      <div class="home-side">
-        <div class="panel" id="homeMenu">
-          <div class="profile">
-            <label class="field">
-              <span>Pseudo</span>
-              <input id="nameInput" maxlength="16" autocomplete="nickname" placeholder="guest@localhost">
-            </label>
-            <div class="field">
-              <span>Avatar</span>
-              <div class="avatar-picker" id="avatarPicker" role="radiogroup" aria-label="Avatar"></div>
-            </div>
-          </div>
-          <button class="btn btn-primary btn-xl" id="btnSolo">
-            <span>Jouer en solo</span><small>contre 1 à 3 robots</small>
-          </button>
-          <div class="sep"><span>multijoueur en ligne</span></div>
-          <button class="btn btn-xl" id="btnCreate"><span>Créer un salon</span><small>et inviter des amis</small></button>
-          <form class="join" id="joinForm" autocomplete="off">
-            <input id="joinCode" maxlength="4" placeholder="CODE" aria-label="Code du salon" spellcheck="false" autocapitalize="characters">
-            <button class="btn" type="submit">Rejoindre</button>
-          </form>
-          <div class="home-links">
-            <button class="link" id="btnRules">man 1024bytes <small>(règles)</small></button>
-            <button class="link" id="btnColl">~/Téléchargements</button>
-            <a class="link" href="print.html" target="_blank" rel="noopener">Print &amp; Play</a>
-          </div>
-        </div>
-
-        <div class="panel hidden" id="soloPanel">
-          <button class="link back" id="soloBack">← retour</button>
-          <h2>Partie solo</h2>
-          <div class="field">
-            <span>Adversaires</span>
-            <div class="seg" id="soloCount" role="radiogroup" aria-label="Nombre d'adversaires"></div>
-          </div>
-          <div class="field">
-            <span>Niveau des robots</span>
-            <div class="bot-levels" id="soloBots"></div>
-          </div>
-          <div class="field">
-            <span>Durée</span>
-            <div class="seg" id="soloLength" role="radiogroup" aria-label="Durée de la partie"></div>
-          </div>
-          <div class="field">
-            <span>Rythme des robots</span>
-            <div class="seg" id="soloPace" role="radiogroup" aria-label="Rythme des robots"></div>
-          </div>
-          <div class="field">
-            <span>Pioche</span>
-            <div class="seg" id="soloDraw" role="radiogroup" aria-label="Mode de pioche"></div>
-          </div>
-          <div class="field">
-            <span>Options de partie</span>
-            <div class="toggles" id="soloOpts"></div>
-          </div>
-          <div class="field">
-            <span>Objectif de transfert</span>
-            <div class="seg" id="soloTarget" role="radiogroup" aria-label="Objectif"></div>
-            <small class="hint" id="soloTargetHint"></small>
-          </div>
-          <button class="btn btn-primary btn-xl" id="soloStart"><span>Lancer la partie</span><small>./play --solo</small></button>
-        </div>
-      </div>
-    </div>
-    <footer class="home-foot">v1.0 · inspiré du Mille Bornes (Edmond Dujardin, 1954) · aucun câble n’a été maltraité pendant le développement*<br><small>*sauf par la pelleteuse</small></footer>
-  </section>
-
-  <!-- ============================================================ SALON -->
-  <section id="screen-lobby" class="screen" aria-label="Salon">
-    <div class="lobby" id="lobby"></div>
-  </section>
-
-  <!-- ============================================================ PARTIE -->
-  <section id="screen-game" class="screen" aria-label="Partie">
-    <header class="topbar">
-      <div class="brand"><span>1024</span>BYTES</div>
-      <div class="round-info" id="roundInfo"></div>
-      <div class="top-actions">
-        <span class="net" id="netStatus" hidden></span>
-        <button class="btn-cheat" id="btnCheat" aria-label="Aide-mémoire (H)" title="Aide-mémoire (touche H)"></button>
-        <button class="icon-btn" id="btnEmote" aria-label="Réactions" title="Réactions"></button>
-        <button class="icon-btn" id="btnLog" aria-label="Journal" title="Journal"></button>
-        <button class="icon-btn" id="btnHelp" aria-label="Règles" title="Règles"></button>
-        <button class="icon-btn" id="btnSound" aria-label="Son" title="Son"></button>
-        <button class="icon-btn" id="btnQuit" aria-label="Quitter la partie" title="Quitter"></button>
-      </div>
-      <div class="emote-menu" id="emoteMenu" hidden></div>
+    <header class="hero">
+      <h1><span class="sr-only">1024</span><span class="logo" id="logo" aria-hidden="true"></span> <span class="word">Bytes</span></h1>
+      <p>Envoyez vos 1024 bytes avant les autres. Et <span class="nowrap">coupez-leur</span> la connexion.</p>
     </header>
 
-    <div class="table" id="table">
-      <div class="opponents" id="opponents"></div>
-
-      <div class="middle">
-        <div class="piles">
-          <div class="pile deck" id="deck" data-card-back>
-            <div class="pile-card"></div>
-            <span class="pile-label" id="deckCount"></span>
-            <span class="draw-cta">PIOCHER</span>
-            <span class="pile-sub" id="deckSub"></span>
-          </div>
-          <div class="pile discard" id="discard" data-drop="discard">
-            <div class="pile-card"></div>
-            <span class="pile-label">corbeille</span>
-          </div>
+    <div class="desk">
+      <div class="station">
+        <div class="machine" id="machine" aria-hidden="true"></div>
+        <div class="machine-pick" role="group" aria-label="Votre machine">
+          <output id="machineName"></output>
+          <small id="machineTag"></small>
+          <span><button class="round" id="machPrev" aria-label="Machine précédente"></button><button class="round" id="machNext" aria-label="Machine suivante"></button></span>
         </div>
-        <div class="turn" id="turnBanner" aria-live="polite"></div>
-        <div class="terminal" id="log" role="log" aria-label="Journal de la partie"></div>
+        <label class="login"><span>login:</span><input id="nameInput" maxlength="16" autocomplete="nickname" spellcheck="false" placeholder="pseudo" aria-label="Votre pseudo"></label>
       </div>
 
-      <div class="me" id="me" data-drop="self"></div>
-
-      <div class="hand-zone">
-        <button class="sort-btn" id="btnSort" title="Trier la main par type" aria-label="Trier la main"></button>
-        <div class="action-bar" id="actionBar" aria-live="polite"></div>
-        <div class="hand" id="hand" role="listbox" aria-label="Votre main"></div>
-      </div>
+      <nav class="keys" aria-label="Menu principal">
+        <button class="menu-key menu-key-go" id="btnResume" hidden></button>
+        <button class="menu-key menu-key-go" id="btnSolo"></button>
+        <div class="online-only">
+          <button class="menu-key" id="btnCreate"><b>Créer un salon</b><small>En ligne, jusqu’à 4 joueurs</small></button>
+          <form class="join" id="joinForm" autocomplete="off">
+            <label for="joinCode">Rejoindre</label>
+            <input id="joinCode" maxlength="4" placeholder="Code" aria-label="Code du salon" spellcheck="false" autocapitalize="characters">
+            <button type="submit" aria-label="Rejoindre le salon"></button>
+          </form>
+        </div>
+        <div class="home-links">
+          <button id="btnRules"></button>
+          <button id="btnColl"></button>
+          <a id="lnkPrint" href="print.html" target="_blank" rel="noopener"></a>
+        </div>
+      </nav>
     </div>
-    <aside class="cheat" id="cheat" aria-label="Aide-mémoire" hidden></aside>
-  </section>
-</div>
 
-<div id="modal-root"></div>
-<div id="toast-root" aria-live="assertive"></div>
-<div id="fx-root" aria-hidden="true"></div>
-<div id="preview" class="preview" hidden></div>
+    <div class="showcase" id="showcase" aria-hidden="true"></div>
+  </div>
+</section>
+
+<!-- ================================================================ PRÉPARATION (solo ou salon) -->
+<section id="screen-setup" class="screen" aria-label="Préparation de la partie">
+  <div class="setup" id="setup"></div>
+</section>
+
+<!-- ================================================================ PARTIE -->
+<section id="screen-game" class="screen" aria-label="Partie">
+  <div class="board" id="board" aria-hidden="true"></div>
+  <header class="topbar">
+    <div class="brand"><span id="brandChip" aria-hidden="true"></span><b>1024 Bytes</b></div>
+    <button class="match" id="matchInfo" title="Voir les scores"></button>
+    <div class="top-actions">
+      <span class="net" id="netStatus" role="status" hidden></span>
+      <button class="tool" id="btnCheat" aria-label="Aide-mémoire" title="Aide-mémoire (H)"></button>
+      <button class="tool" id="btnLog" aria-label="Journal système" title="Journal système (J)"></button>
+      <button class="tool" id="btnEmote" aria-label="Réagir" title="Réagir" aria-expanded="false"></button>
+      <button class="tool" id="btnHelp" aria-label="Règles" title="Règles"></button>
+      <button class="tool" id="btnSound" aria-label="Son" title="Son"></button>
+      <button class="tool" id="btnQuit" aria-label="Quitter la partie" title="Quitter la partie"></button>
+    </div>
+    <div class="emotes" id="emoteMenu" hidden></div>
+  </header>
+
+  <div class="strip" id="strip">
+    <div class="panel">
+      <div class="contracts" id="contracts"></div>
+      <div class="lcd"><canvas id="lcd" aria-hidden="true"></canvas></div>
+    </div>
+    <div class="ruler" id="ruler" aria-hidden="true"></div>
+  </div>
+
+  <div class="track" id="track"></div>
+
+  <div class="console" id="console">
+    <div class="piles">
+      <button class="pile deck" id="deck"></button>
+      <button class="pile bin" id="bin" data-drop="bin"></button>
+    </div>
+    <button class="sort" id="btnSort" aria-label="Trier la main" title="Trier la main (T)"></button>
+    <div class="hand" id="hand" role="listbox" aria-label="Votre main"></div>
+    <div class="dash" id="dash"></div>
+  </div>
+
+  <aside class="drawer" id="drawer" hidden></aside>
+  <p class="sr-only" id="announcer" aria-live="polite"></p>
+</section>
+
+<div id="toasts" role="status" aria-live="assertive"></div>
+<div id="fx" aria-hidden="true"></div>
 
 <script type="module" src="js/app.js"></script>
 </body>

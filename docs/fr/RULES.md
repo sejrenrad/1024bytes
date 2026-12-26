@@ -4,88 +4,101 @@
 
 ## Les cartes
 
-| Mille Bornes | 1024 Bytes | Nombre |
+| Mille Bornes | 1024 Bytes | Exemplaires |
 |---|---|---|
 | 25 / 50 / 75 / 100 / 200 bornes | 16 Dial-up / 32 ADSL / 64 Câble / 128 Wi-Fi / 256 Fibre | 10 / 10 / 10 / 12 / 4 |
-| Feu rouge → Feu vert | **DENY** (filtrage excessif) → **ALLOW** | 5 → 14 |
-| Limite de vitesse → Fin de limite | **Bandwidth Throttle** → **Bandwidth Upgrade** | 4 → 6 |
+| Feu rouge → Feu vert | **DENY** → **ALLOW** | 5 → 14 |
+| Limite de vitesse → Fin de limite | **Throttle** → **Upgrade** | 4 → 6 |
 | Panne d'essence → Essence | **Panne de courant** → **Groupe électrogène** | 3 → 6 |
-| Crevaison → Roue de secours | **System Crash** → **Restauration** (backup) | 3 → 6 |
+| Crevaison → Roue de secours | **System Crash** → **Restauration** | 3 → 6 |
 | Accident → Réparations | **Coup de pelleteuse** → **Réparation fibre** | 3 → 6 |
-| Véhicule prioritaire | **Accès prioritaire** (`root`) | 1 |
-| Citerne d'essence | **Onduleur** (UPS) | 1 |
-| Increvable | **Hot Standby** | 1 |
-| As du volant | **Redondance** | 1 |
+| Les quatre bottes | **Accès root**, **Onduleur**, **Hot Standby**, **Redondance** | 1 de chaque |
 
-## Les règles en bref
+Soit 106 cartes. Le jeu Hack en ajoute 22 :
 
-- Chaque tour, on **pioche** (clic sur la pioche ou `Espace`, ou pioche automatique dans les réglages), puis on **joue** une carte ou on en **met une à la corbeille**.
-- Quand la pioche est vide, la **corbeille est remélangée** pour refaire une pioche, trois fois au maximum par manche. Ensuite, la manche se termine quand les mains sont vides.
-- Pour transférer des bytes, il faut une connexion ouverte : il faut donc poser un `ALLOW` au départ, puis après chaque réparation.
-- Une attaque se joue sur un adversaire **connecté**. Le *Throttle* limite la cible à 16 ou 32 bytes par carte, mais ne la bloque pas.
-- On ne peut pas dépasser l'objectif, et on ne peut poser que deux cartes Fibre (256) par manche.
-- On ne pioche pas en début de tour si l'on a déjà sept cartes ou plus en main.
-- Une **botte** protège définitivement contre sa famille d'attaques et donne un tour supplémentaire.
-- **Hotfix** (le coup fourré) : si on vous attaque alors que vous avez la botte correspondante en main, elle est jouée instantanément. Vous gagnez 300 points de plus et c'est à vous de jouer.
-- **Objectif** : 1024 bytes à deux ou trois joueurs, 768 à quatre. À quatre joueurs, celui qui atteint 768 peut déclarer l'**allonge** jusqu'à 1024 (+200 points s'il réussit).
-- **Score**, selon le barème officiel du Mille Bornes :
-  - un point par byte transféré ;
-  - 100 points par botte, et 300 de plus pour les quatre ;
-  - 300 points par Hotfix ;
-  - 400 points pour un transfert terminé, plus les bonus : action retardée, sans Fibre, capot, allonge.
-- La partie se joue en une manche (*Éclair*), ou jusqu'à 2500 ou 5000 points.
+| Carte | Exemplaires | Effet |
+|---|---|---|
+| Ctrl+Z | 3 | Annule la dernière attaque subie |
+| Proxy | 2 | Gardé en main, renvoie la prochaine attaque à son auteur |
+| VPN | 2 | Personne ne peut vous viser jusqu'à votre prochain tour |
+| Mise à jour | 3 | Piochez deux cartes, puis rejouez |
+| Phishing | 3 | Vole une carte au hasard à un adversaire |
+| DDoS | 2 | Tous les adversaires connectés perdent leur ALLOW |
+| Captcha | 3 | À son prochain tour, la cible prouve qu'elle n'est pas un robot, ou passe |
+| Fork | 2 | Copie la dernière carte Transfert posée à la table |
+| Perte de paquets | 2 | La cible perd sa dernière carte Transfert, sauf une Fibre |
 
-## Les fichiers : que se passe-t-il à la fin de l'upload ?
+## Une manche
 
-À chaque manche, chaque joueur reçoit un **fichier secret** à uploader (`chat.gif`, `rickroll.mp3`, `doom.wad`, `virus.exe`…). Son image en pixel art **se charge ligne par ligne** au rythme de la progression, comme un JPEG sur un modem 56k, et tout le monde voit ce que chacun est en train d'envoyer.
+L'objectif est de 1024 bytes à deux ou trois joueurs, et de 768 à quatre. À votre tour, piochez une carte, puis jouez-en une, jetez-en une, ou passez si vous en avez six ou moins.
 
-Quand un upload est terminé, le fichier **s'exécute** : une fenêtre rétro s'ouvre, avec une animation et un jingle propres à chaque fichier. Il donne aussi un **effet pour la manche suivante** :
+- Il faut un `ALLOW` pour ouvrir sa connexion, et un autre après chaque réparation.
+- On n'attaque que les joueurs connectés. Le *Throttle* ne coupe pas sa cible : il la limite à 32 bytes par tour.
+- On ne dépasse pas l'objectif, et on ne pose que deux Fibres par manche.
+- Une **botte** protège pour toute la manche, rapporte 100 points et fait rejouer.
+- **Hotfix**, le coup fourré : gardez une botte en main, elle se joue toute seule quand on vous attaque avec la carte qu'elle contre. C'est 300 points de plus, et la main est à vous.
+- Quand la pioche est vide, on remélange la corbeille, trois fois au plus par manche.
 
-| Effet | Fichiers |
+## Les points
+
+| | Points |
 |---|---|
-| Une carte de plus en main | `chat.gif`, `nyan.gif` |
-| Démarrer connecté (ALLOW posé) | `firmware.bin`, `backup_final_v2_DEFINITIF.zip` |
-| 32 bytes d'avance | `tetris.exe`, `doom.wad` |
-| Tous les adversaires bridés | `rickroll.mp3`, `virus.exe` |
+| Chaque byte transféré | 1 |
+| Chaque botte | 100 |
+| Les quatre bottes | 300 |
+| Chaque Hotfix | 300 |
+| Chaque contrat | 100 ou 150 |
+| Transfert terminé | 400 |
+| … sans aucune carte Fibre | 300 |
+| … une fois la pioche épuisée | 300 |
+| … avec tous les adversaires à zéro | 500 |
+| … après un Overclocking | 200 |
 
-Les fichiers ont trois raretés : commun, rare, légendaire. Ceux que vous terminez rejoignent votre collection, visible depuis l'accueil dans **~/Téléchargements**.
+Un match dure une manche, ou va jusqu'à 2 500 ou 5 000 points.
 
-## Les options
+## Les règles additionnelles
 
-Chaque option s'active ou se désactive au lancement, dans le menu solo ou dans les réglages de l'hôte en ligne :
+Trois formules choisissent celles qui s'appliquent, et chacune peut aussi s'activer ou se couper seule.
 
-- **Fichiers et effets** : voir plus haut.
-- **Événements réseau** : tous les cinq à huit tours de table, un aléa touche toute la table (panne DNS, maintenance, heures creuses, mise en prod du vendredi, migration vers le cloud, stagiaire en salle serveur, livraison de matériel).
-- **Mode Hacker** : 15 cartes spéciales en plus.
-  - **Ctrl+Z** annule la dernière attaque subie.
-  - **Proxy** renvoie automatiquement la prochaine attaque à son auteur.
-  - **VPN** rend intouchable jusqu'à son prochain tour.
-  - **Mise à jour** fait piocher deux cartes et rejouer.
-  - **Phishing** vole une carte au hasard.
-  - **DDoS** fait perdre leur ALLOW à tous les adversaires.
-- **Hotline** : quand vous ne pouvez pas transférer, vous pouvez appeler le support au lieu de défausser. Une carte au hasard de votre main, jamais une botte, part au support :
-  - 60 % du temps, personne ne décroche et la carte part à la corbeille ;
-  - 40 % du temps, elle est échangée contre une autre, que vous découvrez à réception. Un support compétent (six fois sur dix) envoie la carte qui vous débloque ; sinon, il se plante.
+| Formule | Contenu |
+|---|---|
+| **Stable** | Les règles du Mille Bornes, rien d'autre |
+| **Bêta** | Toutes les règles additionnelles ci-dessous |
+| **Nightly** | La même chose, plus les 22 cartes Hack |
 
-  En moyenne, un appel sur quatre vous remet en route.
-- **Commentateur** : une voix off commente les temps forts, par écrit.
+- **Agrégation** : deux cartes Transfert identiques, sauf la Fibre, peuvent partir dans le même tour. Le total compte pour le Throttle : deux 16 passent, deux 32 non.
+- **Contrats** : deux objectifs publics par manche, parmi dix, comme poser un 16, un 32, un 64 et un 128, ou atteindre la moitié sans avoir attaqué. Le premier qui en remplit un empoche ses points.
+- **Événements réseau** : le premier arrive après trois ou quatre tours de table, les suivants tous les cinq à huit. Un incident parmi neuf touche tout le monde : panne DNS, stagiaire en salle serveur, pare-feu resté grand ouvert, etc.
+- **Hotline** : quand votre connexion est coupée, appelez le support au lieu de jouer. Vous y laissez une carte au hasard, jamais une botte, et quatre fois sur dix quelqu'un décroche et vous en donne une autre. Six fois sur dix, c'est celle qu'il vous faut.
+- **Fichiers** : chaque joueur envoie un fichier dont l'image en pixels se charge au fil du transfert. L'envoyer en entier donne un avantage à la manche suivante, et l'ajoute à une collection de huit :
+
+  | Avantage | Fichiers |
+  |---|---|
+  | Une carte de plus en main | `chat.gif`, `nyan.gif` |
+  | Démarrer connecté | `firmware.bin`, `backup_final_v2_DEFINITIF.zip` |
+  | 32 bytes d'avance | `tetris.exe`, `doom.wad` |
+  | Tous les adversaires sous Throttle | `rickroll.mp3`, `virus.exe` |
+
+- **Overclocking**, l'allonge du jeu d'origine : quand l'objectif est inférieur à 1024, celui qui l'atteint peut encaisser, ou relancer jusqu'à 1024 pour toute la table.
+
+## Jouer
+
+Touchez une carte et choisissez l'action dans le panneau, ou glissez-la sur une ligne ou dans la corbeille. Un double-clic la joue tout de suite quand sa cible est évidente.
+
+| Touche | Action |
+|---|---|
+| `Espace` | Piocher |
+| `1` à `9` | Choisir une carte |
+| `Entrée` / `Suppr` | La jouer / la jeter |
+| `Maj` + `←` `→` | La déplacer dans la main |
+| `C` | Demander un conseil |
+| `P` | Passer |
+| `T` | Trier la main |
+| `H` / `J` | Aide-mémoire / journal système |
+| `Échap` | Annuler |
 
 ## Les robots
 
-Le niveau (*Stagiaire*, *Sysadmin*, *BOFH*) règle la compétence. Le nom du robot règle son caractère :
+Le niveau règle la compétence. Le *Stagiaire* joue sans trop réfléchir, le *Sysadmin* suit une bonne méthode, et le *BOFH* imagine les cartes qu'il ne voit pas, puis joue plusieurs fois la suite de la manche avant chaque décision. Il ne regarde jamais votre main.
 
-- HAL 9000 frappe quand vous touchez au but ;
-- Skynet attaque sans arrêt ;
-- Bender se venge de qui l'a attaqué ;
-- Deep Blue et GLaDOS gardent leurs bottes pour le Hotfix ;
-- ELIZA préfère parler.
-
-Chaque robot a ses répliques (« Je suis désolé, Dave. »).
-
-## Les commandes
-
-- **Souris** : cliquer une carte pour la sélectionner, puis cliquer la cible ou utiliser la barre d'actions. On peut aussi glisser-déposer la carte sur sa cible, ou double-cliquer pour la jouer directement.
-- **Clavier** : `1`–`7` pour sélectionner une carte, `Entrée` pour la jouer, `Suppr` pour la mettre à la corbeille, `Maj`+`←`/`→` pour la déplacer dans la main, `H` pour ouvrir ou fermer l'aide-mémoire, `Échap` pour annuler.
-- **Tactile** : toucher, glisser, et appui long pour voir le détail d'une carte.
-- **Ranger sa main** : glisser une carte à l'intérieur de la main, même pendant le tour des autres, ou utiliser le bouton « Trier ».
-- **Aide-mémoire** (bouton en haut à droite) : tableau illustré Attaque → Parade → Botte. Quand vous êtes bloqué, la barre d'actions indique aussi quelle carte il vous faut.
+Le nom règle le caractère. HAL 9000 frappe quand vous touchez au but, Skynet attaque sans arrêt, Bender est rancunier, Deep Blue garde ses bottes pour un Hotfix, et chacun des douze robots a ses répliques.

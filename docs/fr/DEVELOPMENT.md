@@ -2,56 +2,62 @@
 
 [English](../DEVELOPMENT.md) · **Français** · [Retour au README](../../README.fr.md)
 
-Il faut Node.js 18 ou plus récent. Il n'y a pas d'étape de build : le client est en JavaScript natif (modules ES) et les cartes sont dessinées en SVG par le code, sans aucun fichier image.
+Il faut Node.js 18 ou plus récent. Il n'y a pas d'étape de build : les pages sont en JavaScript natif (modules ES), HTML et CSS.
 
 ```sh
 npm install
 npm start            # http://localhost:8080, ou PORT=3000 npm start
-npm test             # robots contre robots
+npm test             # les règles, le jeu en ligne, robots contre robots
 ```
 
 ## Jouer en ligne avec des amis
 
-Hébergez le serveur sur n'importe quel hébergeur Node (Render, Fly.io, un VPS…) et partagez son adresse. Derrière un reverse proxy, il faut autoriser l'upgrade WebSocket sur `/ws`.
+Hébergez `server.js` là où Node tourne et partagez son adresse. Derrière un reverse proxy, autorisez l'upgrade WebSocket sur `/ws`. Sur un réseau domestique, `http://<adresse de l'ordinateur>:8080` suffit.
 
-Le serveur fait autorité : chaque client ne reçoit que sa propre main, et ce qui est public à la table.
+Le serveur fait autorité : un client ne reçoit que sa propre main et ce qui est public à la table.
 
 ## Le tester
 
-`npm test` joue des milliers de manches entre robots et vérifie après chaque coup que la partie reste cohérente. Ces simulations ont aussi servi à régler les objectifs. Avec le recyclage de la corbeille, plus de 95 % des manches vont au bout. À quatre joueurs en chacun pour soi, viser 1024 bytes n'en termine que 72 %, d'où l'objectif de 768 avec allonge.
+`npm test` vérifie les règles une par une, joue des parties en ligne contre un vrai serveur, et fait s'affronter des robots en contrôlant après chaque coup qu'aucune carte ne se perd ni ne se duplique.
 
-Les probabilités de la hotline se règlent dans `HOTLINE` (`public/js/engine.js`), et `node test/hotline.js` mesure les résultats. `node test/levels.js` compare les niveaux des robots.
-
-Pour la mise au point, `/?speed=0.1` accélère les robots en solo.
+`node test/levels.js` mesure l'écart entre les niveaux de robots, et `node test/hotline.js` fait de même pour la hotline. Pour la mise au point, `/?speed=0.1` accélère les robots en solo.
 
 ## Imprimer les cartes
 
-`print.html` met en page les 106 cartes au format poker (63 × 88 mm), neuf par page A4. Des cases ajoutent les dos et les cartes de hacker.
+`print.html` met les cartes en page, neuf par feuille A4, au format poker (63 × 88 mm), avec un aide-mémoire. Des cases ajoutent les cartes Hack et les dos, pour imprimer en recto verso. L'adresse peut aussi les cocher : `print.html?hacker&backs`.
+
+## Les images
+
+`node tools/screenshots.mjs` reprend les images du README dans le vrai jeu. Il faut Chrome ou Chromium. À relancer quand l'apparence change.
 
 ## Le publier
 
-À chaque envoi sur `main`, GitHub Actions ([`build.yml`](../../.github/workflows/build.yml)) lance les tests et imprime les cartes dans un PDF. Quand la version de `package.json` est nouvelle, il la publie avec ce PDF.
+À chaque envoi sur `main`, GitHub Actions ([`build.yml`](../../.github/workflows/build.yml)) lance les tests, imprime les cartes dans un PDF et met le site à jour. Le site est le jeu en solo, préparé par `node tools/site.mjs` ; il n'est mis en ligne que si le dépôt est public.
+
+Pour publier une mise à jour, augmentez `version` dans `package.json` et `package-lock.json`. Le workflow publie tout seul la nouvelle version, avec le PDF. Ses notes sont le message du commit qui a changé la version.
+
+Les parties en solo sont sauvegardées dans le navigateur. Si le format d'une sauvegarde change, augmentez `SAVE_VERSION` dans `public/js/session.js` et convertissez l'ancien format au même endroit, pour que personne ne perde sa partie.
 
 ## Où se trouve quoi
 
 ```
-server.js               serveur HTTP statique et salons WebSocket (ws)
+server.js              fichiers statiques et salons WebSocket
 public/
-  index.html            l'interface : accueil, salon, table de jeu
-  print.html            les cartes à imprimer
-  css/style.css
-  js/cards.js           les 106 cartes                      ┐
-  js/engine.js          les règles, état en JSON pur        │
-  js/bot.js             les robots, trois niveaux           │
-  js/host.js            mène la partie : robots, chrono     │ partagés par
-  js/files.js           les fichiers : pixel art, effets    │ le navigateur
-  js/events.js          les événements réseau               │ et le serveur
-  js/personas.js        caractères et répliques des robots  │
-  js/commentary.js      le commentateur                     ┘
-  js/session.js         session locale (solo) ou distante (WebSocket)
-  js/payload.js         vignettes, fenêtre d'exécution, collection
-  js/art.js             illustrations SVG des cartes, avatars, icônes
-  js/audio.js           effets sonores synthétisés (WebAudio)
-  js/app.js             écrans, rendu, interactions, animations
-test/                   simulations entre robots
+  js/cards.js          les 128 cartes                      ┐
+  js/engine.js         les règles, état en JSON pur        │
+  js/contracts.js      les contrats                        │ partagés par
+  js/events.js         les événements réseau               │ le navigateur
+  js/files.js          les fichiers à envoyer              │ et le serveur
+  js/bot.js            les robots et les conseils          │
+  js/personas.js       leurs caractères et leurs répliques │
+  js/commentary.js     le commentateur                     │
+  js/host.js           mène la partie : tours, chrono      ┘
+  js/session.js        partie solo, avec sa sauvegarde, ou en ligne
+  js/app.js            relie les écrans à la session
+  js/ui/               écrans, fenêtres, animations
+  js/art/              cartes, emblèmes, machines, circuits, écrans LCD et à diodes
+  css/                 base, accueil, table, fenêtres
+  print.html           les cartes à imprimer
+test/                  règles, parties en ligne, simulations
+tools/                 le site et les images du README
 ```

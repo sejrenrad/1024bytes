@@ -1,6 +1,5 @@
-// Les « payloads » : chaque joueur uploade un fichier secret par manche.
-// Son image se charge ligne par ligne au fil du transfert ; une fois l'upload terminé,
-// le fichier s'exécute et donne un avantage pour la manche suivante.
+// Les fichiers : chaque joueur en envoie un par manche. Son image se charge ligne par ligne
+// au fil du transfert ; une fois envoyé, il donne un avantage pour la manche suivante.
 // Module partagé client / serveur.
 
 export const RARITY_WEIGHT = { commun: 5, rare: 3, 'légendaire': 1 };
@@ -8,19 +7,19 @@ export const RARITY_WEIGHT = { commun: 5, rare: 3, 'légendaire': 1 };
 export const PERKS = {
   "extra": {
     "short": "+1 carte",
-    "desc": "Commence la manche suivante avec une carte de plus en main."
+    "desc": "Une carte de plus en main dès le début."
   },
   "allow": {
     "short": "Démarre connecté",
-    "desc": "Commence la manche suivante avec un ALLOW déjà posé."
+    "desc": "Un ALLOW déjà posé dès le début."
   },
   "bytes32": {
     "short": "+32 bytes",
-    "desc": "Commence la manche suivante avec 32 bytes déjà transférés."
+    "desc": "32 bytes déjà transférés dès le début."
   },
   "throttle": {
     "short": "Adversaires bridés",
-    "desc": "Tous les adversaires commencent la manche suivante sous Bandwidth Throttle."
+    "desc": "Tous les adversaires démarrent sous Throttle."
   }
 };
 
@@ -123,7 +122,7 @@ export const FILES = {
   },
   skull: {
     name: "doom.wad", rarity: 'rare', perk: 'bytes32', app: "It runs DOOM", fx: 'shake',
-    caption: "Oui, même ton grille-pain fait tourner DOOM.",
+    caption: "Oui, même votre grille-pain fait tourner DOOM.",
     melody: [196, 196, 392, 196, 196, 349, 196, 196, 330],
     pal: {"k": "#1d1d24", "w": "#e8e2d0", "r": "#ff2d3d", "s": "#b8b09a"},
     px: [
@@ -194,7 +193,7 @@ export const FILES = {
     ],
   },
   virus: {
-    name: "virus.exe", rarity: 'légendaire', perk: 'throttle', app: "⚠ Programme inconnu", fx: 'glitch',
+    name: "virus.exe", rarity: 'légendaire', perk: 'throttle', app: "Programme inconnu", fx: 'glitch',
     caption: "Vos adversaires ont été infectés. C’est pas joli joli.",
     melody: [110, 220, 110, 233, 110, 208],
     pal: {"g": "#39d98a", "G": "#1f8a4c", "k": "#0d1117", "r": "#ff2d3d", "w": "#ffffff"},

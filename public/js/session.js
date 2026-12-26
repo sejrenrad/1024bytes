@@ -1,9 +1,10 @@
 // Sessions de jeu : même interface pour le solo (tout dans le navigateur) et l'en-ligne (WebSocket).
-//   session.on(type, fn)   types : 'state' | 'room' | 'emote' | 'error' | 'toast' | 'net' | 'kicked' | 'left'
-//   session.send(msg)      msg.t : 'action' | 'extension' | 'ready' | 'emote' | …
+//   session.on(type, fn)   types : 'state' | 'room' | 'emote' | 'advice' | 'error' | 'toast' | 'net' | 'kicked' | 'left'
+//   session.send(msg)      msg.t : 'action' | 'extension' | 'ready' | 'emote' | 'advice' | …
 
+import { CONTRACTS } from './contracts.js';
 import { GameHost } from './host.js';
-import { BOT_NAMES } from './bot.js';
+import { botAvatar } from './personas.js';
 
 class Emitter {
   constructor() { this.handlers = {}; }
@@ -11,32 +12,69 @@ class Emitter {
   emit(type, payload) { (this.handlers[type] || []).forEach((fn) => fn(payload)); }
 }
 
+// Une partie solo est sauvegardée après chaque coup : fermer la page ne la fait pas perdre.
+const SAVE_KEY = '1024.game';
+const SAVE_VERSION = 3;
+
+// Une partie de la version 2 se reprend : les règles et les identifiants sont les mêmes. Seuls changent
+// les images du Captcha, les mots du journal et le nom des contrats dans le relevé.
+const V2_TILES = { light: 'floppy', borne: 'mouse', digger: 'cat', cone: 'toaster', hydrant: 'server', crossing: 'bsod' };
+function fromV2(g) {
+  const { captcha, roundResult } = g.state;
+  g.state.log = [];
+  if (captcha) { captcha.kind = V2_TILES[captcha.kind]; captcha.tiles = captcha.tiles.map((k) => V2_TILES[k]); }
+  for (const l of roundResult?.rows.flatMap((r) => r.lines) || []) {
+    const contract = CONTRACTS[l.key.split(':')[1]];
+    if (contract) l.label = `Contrat : ${contract.name}`;
+  }
+  return { ...g, version: SAVE_VERSION };
+}
+
+/** Partie solo en cours, ou null. @returns {{me:object, bots:object[], settings:object, speed:number, state:object}|null} */
+export function savedGame() {
+  try {
+    const g = JSON.parse(localStorage.getItem(SAVE_KEY));
+    if (!Array.isArray(g?.state?.players) || !Array.isArray(g.state.deck)) return null;
+    if (g.version === 2) return fromV2(g);
+    return g.version === SAVE_VERSION ? g : null;
+  } catch { return null; }
+}
+export function forgetGame() { try { localStorage.removeItem(SAVE_KEY); } catch { /* stockage indisponible */ } }
+
 export class LocalSession extends Emitter {
   /**
    * @param {{name:string, avatar:string}} me
-   * @param {string[]} botLevels
+   * @param {{name:string, level:string}[]} bots adversaires choisis
    * @param {object} settings
    */
-  constructor(me, botLevels, settings, speed = 1) {
+  constructor(me, bots, settings, speed = 1) {
     super();
     this.online = false;
-    const names = [...BOT_NAMES].sort(() => Math.random() - 0.5);
+    this.setup = { me: { name: me.name, avatar: me.avatar }, bots: bots.map((b) => ({ ...b })), settings, speed };
     const seats = [
       { id: 'me', name: me.name, isBot: false, avatar: me.avatar },
-      ...botLevels.map((level, i) => {
-        const name = names[i];
-        return { id: `bot${i}`, name, isBot: true, level, avatar: `bot${BOT_NAMES.indexOf(name) % 6}` };
-      }),
+      ...bots.map((b, i) => ({ id: `bot${i}`, name: b.name, isBot: true, level: b.level, avatar: botAvatar(b.name) })),
     ];
     this.host = new GameHost({
       seats,
       settings: { ...settings, turnTimer: 0 },
-      send: (i, msg) => { if (i === 0) queueMicrotask(() => this.emit(msg.t, msg)); },
+      send: (i, msg) => {
+        if (i !== 0) return;
+        if (msg.t === 'state') this.save();
+        queueMicrotask(() => this.emit(msg.t, msg));
+      },
       speed,
     });
   }
 
+  save() {
+    const { state } = this.host;
+    if (state.phase === 'matchOver') { forgetGame(); return; }
+    try { localStorage.setItem(SAVE_KEY, JSON.stringify({ version: SAVE_VERSION, ...this.setup, state })); } catch { /* stockage indisponible */ }
+  }
+
   start() { this.host.start(); }
+  resume(state) { this.host.resume(state); }
   send(msg) { this.host.handle(0, msg); }
   leave() { this.host.destroy(); }
   restart() { this.host.destroy(); this.host.start(); }

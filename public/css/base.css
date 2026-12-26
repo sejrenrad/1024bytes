@@ -1,0 +1,147 @@
+/* 1024 Bytes : base commune. Tout se passe sur une carte mère : vernis, cuivre doré, sérigraphie, touches de clavier. */
+
+@font-face { font-family: Recursive; src: url('../fonts/recursive-sans.woff2') format('woff2'); font-weight: 400 1000; font-display: swap; }
+@font-face { font-family: 'Recursive Mono'; src: url('../fonts/recursive-mono.woff2') format('woff2'); font-weight: 400 900; font-display: swap; }
+@font-face { font-family: 'Departure Mono'; src: url('../fonts/departure-mono.woff2') format('woff2'); font-display: swap; }
+
+:root {
+  --blue: #1b50b8;
+  --red: #bf2430;
+  --red-deep: #9c1622;
+  --green: #0c754d;
+  --green-deep: #07502f;
+  --yellow: #f3b221;
+  --purple: #56309b;
+  --orange: #ff7a1a;
+  --orange-light: #ff9340;
+  --orange-deep: #c85000;
+  --orange-ink: #b34600; /* l'orange des petits textes, lisible sur fond clair */
+  --gold: #e6b64c;
+  --led: #3ddc84;
+  --night: #14181c;
+  --graphite: #20262c;
+  --graphite-2: #303942;
+  --ink: #171c20;
+  --ink-2: #4c5761;
+  --panel: #f6f7f4;
+  --paper: #e8ebe7;
+  --rule: #d3d9d5;
+  --edge: #b7c0c2;
+  --on-dark: #c3ccd4;
+  --focus: #1766e8;
+  --mono: 'Recursive Mono', ui-monospace, monospace;
+  --pixel: 'Departure Mono', 'Recursive Mono', ui-monospace, monospace;
+  --ease: cubic-bezier(.2, .8, .2, 1);
+  --shadow: 0 1px 2px rgb(8 12 16 / .22), 0 14px 30px -14px rgb(8 12 16 / .55);
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-l: env(safe-area-inset-left, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  font-family: Recursive, 'Segoe UI', system-ui, sans-serif;
+  font-size: 16px;
+  line-height: 1.45;
+  color: var(--ink);
+  background: var(--night);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+}
+h1, h2, h3, p, ul, ol { margin: 0; padding: 0; }
+h1, h2, h3 { line-height: 1.12; text-wrap: balance; letter-spacing: -.01em; }
+p { text-wrap: pretty; }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; border: 0; background: none; padding: 0; }
+button:disabled { cursor: not-allowed; }
+svg { display: block; }
+.ico { width: 1.35em; height: 1.35em; flex: none; }
+[hidden] { display: none !important; }
+
+::selection { background: var(--orange); color: var(--ink); }
+input { caret-color: var(--orange-deep); }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+* { scrollbar-width: thin; scrollbar-color: #98a4ac transparent; }
+
+.nowrap { white-space: nowrap; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.num { font-variant-numeric: tabular-nums; }
+
+/* Édition solo (page hébergée sans serveur) : pas de jeu en ligne ni d'impression. */
+html[data-edition='solo'] .online-only { display: none; }
+
+.screen { display: none; height: 100%; }
+.screen.active { display: block; }
+
+/* ------------------------------------------------------------------ touches : chaque bouton est une touche de clavier */
+
+.btn {
+  --top: #fff; --side: #bcc5c6; --hover: #fff6ec;
+  position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: 46px; padding: 4px 18px 9px; border-radius: 9px;
+  font-weight: 800; font-size: 16px; line-height: 1.15; color: var(--ink);
+  background: var(--top); box-shadow: inset 0 0 0 1.5px var(--side), inset 0 -5px 0 var(--side);
+  transition: background-color .15s, box-shadow .1s, padding .1s;
+}
+@media (hover: hover) { .btn:hover:not(:disabled) { background: var(--hover); } }
+.btn:active:not(:disabled) { padding-block: 7px 6px; box-shadow: inset 0 0 0 1.5px var(--side), inset 0 -2px 0 var(--side); }
+.btn:disabled { --top: #dfe3e1; --side: #c6cdcb; color: #5a656d; }
+.btn-go { --top: var(--orange); --side: var(--orange-deep); --hover: var(--orange-light); color: #241002; }
+.btn-red { --top: var(--red); --side: #7d0f1a; --hover: #d3303c; color: #fff; }
+.btn-lg { min-height: 58px; padding-inline: 28px; font-size: 19px; border-radius: 11px; }
+
+.round {
+  display: grid; place-items: center; width: 44px; height: 44px; padding-bottom: 4px; border-radius: 9px;
+  background: #fff; color: var(--ink); box-shadow: inset 0 0 0 1.5px #bcc5c6, inset 0 -5px 0 #bcc5c6;
+  transition: background-color .15s, box-shadow .1s;
+}
+@media (hover: hover) { .round:hover { background: #fff6ec; } }
+.round:active { padding-bottom: 1px; box-shadow: inset 0 0 0 1.5px #bcc5c6, inset 0 -2px 0 #bcc5c6; }
+
+/* ------------------------------------------------------------------ choix segmentés, interrupteurs */
+
+.seg { display: flex; gap: 4px; padding: 4px; border-radius: 11px; background: #d8ddd9; }
+.seg button {
+  flex: 1 1 0; min-width: 0; min-height: 44px; padding: 4px 8px; border-radius: 8px;
+  font-weight: 700; font-size: 15px; line-height: 1.2; color: var(--ink-2);
+  transition: background-color .15s, color .15s;
+}
+.seg button small { display: block; font-weight: 500; font-size: 13px; }
+@media (hover: hover) { .seg button:hover:not(:disabled) { background: #eef0ed; color: var(--ink); } }
+.seg button[aria-checked='true'] { background: var(--graphite); color: #fff; }
+
+.switch { display: grid; grid-template-columns: 1fr auto; gap: 2px 16px; align-items: center; width: 100%; min-height: 44px; padding: 9px 0; text-align: left; }
+.switch + .switch { border-top: 1px solid var(--rule); }
+.switch b { font-weight: 700; }
+.switch small { grid-row: 2; font-size: 14px; line-height: 1.35; color: var(--ink-2); }
+/* Interrupteur à glissière : le curseur découvre un voyant vert. */
+.switch i { grid-row: 1 / 3; grid-column: 2; position: relative; width: 50px; height: 28px; border-radius: 7px; background: #87929a; transition: background-color .2s; }
+.switch i::after { content: ''; position: absolute; left: 3px; top: 3px; width: 22px; height: 22px; border-radius: 5px; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / .3); transition: transform .2s var(--ease); }
+.switch[aria-checked='true'] i { background: var(--green); }
+.switch[aria-checked='true'] i::after { transform: translateX(22px); }
+.switch:disabled { opacity: .75; }
+
+/* ------------------------------------------------------------------ la carte mère : le vernis et le cuivre changent à chaque manche */
+
+.board { --mask: #0e6849; --copper: #187a58; --silk: #a9d8c3; position: absolute; inset: 0; overflow: hidden; background: var(--mask); transition: background-color 1s; }
+[data-board='1'] .board { --mask: #17479c; --copper: #2358b6; --silk: #b4cdf6; }
+[data-board='2'] .board { --mask: #20262c; --copper: #2e3740; --silk: #a4b0ba; }
+[data-board='3'] .board { --mask: #4b2b86; --copper: #5b399b; --silk: #cbb9ee; }
+[data-board='4'] .board { --mask: #8c1f2b; --copper: #a12d39; --silk: #f0bcc0; }
+.board i { position: absolute; inset: 0; background: var(--copper); -webkit-mask: 50% 0 / cover no-repeat; mask: 50% 0 / cover no-repeat; transition: background-color 1s; }
+
+/* ------------------------------------------------------------------ messages */
+
+#toasts { position: fixed; z-index: 90; left: 50%; bottom: calc(24px + var(--safe-b)); transform: translateX(-50%); display: grid; gap: 8px; justify-items: center; width: min(560px, calc(100vw - 32px)); pointer-events: none; }
+.toast { padding: 12px 18px; border-radius: 9px; background: var(--ink); color: #fff; font-weight: 600; box-shadow: var(--shadow); animation: toast-in .3s var(--ease) both; }
+.toast.err { background: var(--red-deep); }
+.toast.out { opacity: 0; transition: opacity .25s; }
+@keyframes toast-in { from { opacity: 0; transform: translateY(12px); } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}

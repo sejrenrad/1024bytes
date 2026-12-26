@@ -1,7 +1,7 @@
 // Personnalités des robots : un style de jeu + des répliques.
 // Le niveau (Stagiaire / Sysadmin / BOFH) règle la compétence ; la personnalité règle le caractère.
 //   aggro   : multiplie l'envie d'attaquer
-//   sniper  : garde ses attaques pour les joueurs proches de l'arrivée
+//   sniper  : garde ses attaques pour les joueurs proches de l'objectif
 //   revenge : s'acharne sur celui qui l'a attaqué en dernier
 //   hoard   : garde ses bottes pour le Hotfix
 
@@ -83,8 +83,8 @@ export const PERSONAS = {
   'R2-D2': P('Imprévisible. Bip.', { aggro: 1.0 }, {
     attack: ['Bip bip bwoooop !', 'Wiiii-bip !'],
     attacked: ['Bwaaaaaa… !', 'Bip ?! BIP !'],
-    hotfix: ['Bidoubidoubip ! 🎵'],
-    win: ['Bip bip bip biiiip ! 🎉'],
+    hotfix: ['Bidoubidoubip !'],
+    win: ['Bip bip bip biiiip !'],
     close: ['Bip bip ?'],
     panic: ['BIIIIP !'],
     event: ['Bwoo ?'],
@@ -92,8 +92,8 @@ export const PERSONAS = {
   Tamagotchi: P('Fragile. A besoin d’attention (et de bytes).', { aggro: 0.7 }, {
     attack: ['Pardon… j’avais faim.', 'Nourris-moi de bytes !'],
     attacked: [':( Mon humeur baisse de 2 cœurs.', 'Je vais mourir de faim…'],
-    hotfix: ['♥♥♥ ! Je suis content !'],
-    win: ['♥♥♥♥ Tamagotchi est heureux !'],
+    hotfix: ['Trois cœurs ! Je suis content !'],
+    win: ['Quatre cœurs sur quatre ! Tamagotchi est heureux !'],
     close: ['Encore un peu… miam…'],
     panic: ['Ne m’abandonne pas !'],
     event: ['?? (caca)'],
@@ -125,6 +125,9 @@ const GENERIC = P('Un robot comme les autres.', {}, {
 export function personaOf(name) {
   return PERSONAS[name] || GENERIC;
 }
+
+/** Portrait du robot : `bot0` à `bot11`, dans l'ordre de PERSONAS. */
+export const botAvatar = (name) => `bot${Math.max(0, Object.keys(PERSONAS).indexOf(name))}`;
 
 export function personaQuip(name, kind, rand = Math.random) {
   const list = personaOf(name).quips[kind];

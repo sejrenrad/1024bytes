@@ -4,6 +4,7 @@
 import { CARD_TYPES } from './cards.js';
 import { total, goal, statusOf } from './engine.js';
 import { EVENTS } from './events.js';
+import { CONTRACTS } from './contracts.js';
 
 const pick = (list, rand) => list[Math.floor(rand() * list.length)];
 
@@ -14,6 +15,7 @@ export function snapshot(state) {
     reshuffles: state.reshuffles || 0,
     lastEvent: state.lastEvent?.seq ?? null,
     round: state.round,
+    contracts: state.contracts.map((c) => c.by),
   };
 }
 
@@ -35,6 +37,13 @@ export function comment(prev, state, memo, rand = Math.random) {
       `Et voilà que ça tombe : ${EVENTS[state.lastEvent.id].name}. Personne ne l’avait vu venir.`,
     ], rand);
   }
+  const won = state.contracts.find((c, i) => c.by != null && prev.contracts[i] == null);
+  if (won) {
+    return pick([
+      `Contrat signé, tamponné, livré : « ${CONTRACTS[won.id].name} » pour ${P(won.by)}.`,
+      `${P(won.by)} rafle le contrat « ${CONTRACTS[won.id].name} » sous le nez des autres.`,
+    ], rand);
+  }
   if ((state.reshuffles || 0) > prev.reshuffles) return 'On recycle la corbeille ! Le développement durable, version DSI.';
   if (la?.type === 'hotline') {
     const who = state.players[la.by]?.name;
@@ -42,13 +51,19 @@ export function comment(prev, state, memo, rand = Math.random) {
     if (la.outcome === 'bad') return rand() < 0.6 ? pick([`Le support s’est planté pour ${who}. Classique.`, `${who} a eu le stagiaire au bout du fil.`], rand) : null;
     return rand() < 0.3 ? `${who} découvre la musique d’attente. Courage.` : null;
   }
+  if (la?.type === 'captcha') {
+    return la.ok
+      ? (rand() < 0.5 ? `${P(la.by)} n’est pas un robot. ${state.players[la.by].isBot ? 'Enfin, le Captcha y croit.' : 'C’est officiel.'}` : null)
+      : `${P(la.by)} confond un chat et un grille-pain. Captcha raté !`;
+  }
+  if (la?.type === 'extension') return `${P(la.by)} en redemande : tout le monde repart pour 1024 !`;
   if (!la || la.type === 'draw' || la.type === 'discard') {
     // Joueur qui enchaîne les défausses en étant bloqué
     if (la?.type === 'discard') {
       const i = la.by;
       memo.stuck ||= {};
-      memo.stuck[i] = statusOf(state.players[i]).code !== 'rolling' ? (memo.stuck[i] || 0) + 1 : 0;
-      if (memo.stuck[i] === 3) return `${P(i)} attend toujours son technicien… créneau de 8h à 18h.`;
+      memo.stuck[i] = statusOf(state.players[i]).code !== 'up' ? (memo.stuck[i] || 0) + 1 : 0;
+      if (memo.stuck[i] === 3) return `${P(i)} attend toujours son technicien… créneau de 8 h à 18 h.`;
     }
     return null;
   }
@@ -62,7 +77,7 @@ export function comment(prev, state, memo, rand = Math.random) {
 
   if (d.cat === 'hazard') {
     const rem = g - total(state.players[la.target]);
-    if (rem <= 128) return `Coupure pour ${tgt} à ${rem} bytes de l’arrivée ! Cruel. Tellement cruel.`;
+    if (rem <= 128) return `Coupure pour ${tgt} à ${rem} bytes de la fin ! Cruel. Tellement cruel.`;
     if (rand() < 0.35) {
       return {
         deny: `${tgt} se prend un DENY. Le firewall a encore frappé.`,
@@ -81,6 +96,9 @@ export function comment(prev, state, memo, rand = Math.random) {
       ctrlz: rand() < 0.5 ? `Ctrl+Z de ${by}. Si seulement ça marchait sur les mails envoyés.` : null,
       vpn: rand() < 0.5 ? `${by} passe sous VPN. Introuvable.` : null,
       update: rand() < 0.4 ? `${by} installe une mise à jour… en pleine partie. Courageux.` : null,
+      captcha: `Captcha pour ${tgt} ! ${by} a des doutes sur sa nature humaine.`,
+      loss: `Un paquet de ${tgt} s’est perdu en chemin. C’était de l’UDP, personne ne le cherchera.`,
+      fork: rand() < 0.5 ? `${by} fait un fork. Rien de tel que le travail des autres.` : null,
     }[la.card.type] || null;
   }
   if (d.cat === 'safety') return rand() < 0.6 ? `${by} déploie ${d.name}. Prévoyant, le bougre.` : null;
@@ -100,6 +118,7 @@ export function comment(prev, state, memo, rand = Math.random) {
       memo.half[i] = true;
       return `${by} passe la barre des 50 % !`;
     }
+    if (la.pair && rand() < 0.5) return `Agrégation ! ${by} double son débit d’un coup.`;
     const leaderBefore = prev.totals.indexOf(Math.max(...prev.totals));
     const maxNow = Math.max(...state.players.map(total));
     if (now === maxNow && leaderBefore !== i && prev.totals[leaderBefore] > 0 && rand() < 0.5) return `${by} prend la tête du transfert !`;

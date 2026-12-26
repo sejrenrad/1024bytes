@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { GameHost } from './public/js/host.js';
 import { BOT_NAMES } from './public/js/bot.js';
+import { botAvatar } from './public/js/personas.js';
 
 const PORT = Number(process.env.PORT) || Number(process.argv[2]) || 8080; // node server.js [port]
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public');
@@ -24,19 +25,19 @@ const MIME = {
 // ------------------------------------------------------------------ HTTP statique
 
 const server = http.createServer((req, res) => {
-  const url = new URL(req.url, 'http://x');
-  if (url.pathname === '/healthz') {
+  let p;
+  try { p = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { res.writeHead(400); res.end(); return; } // adresse mal formée
+  if (p === '/healthz') {
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end(JSON.stringify({ ok: true, rooms: rooms.size }));
     return;
   }
-  let p = decodeURIComponent(url.pathname);
   if (p.endsWith('/')) p += 'index.html';
   const file = path.normalize(path.join(ROOT, p));
-  if (!file.startsWith(ROOT)) { res.writeHead(403); res.end(); return; }
+  if (!file.startsWith(ROOT + path.sep)) { res.writeHead(403); res.end(); return; }
   fs.readFile(file, (err, data) => {
     if (err) {
-      // SPA : toute route inconnue renvoie index.html
+      // Toute adresse inconnue renvoie index.html
       fs.readFile(path.join(ROOT, 'index.html'), (e2, html) => {
         if (e2) { res.writeHead(404); res.end('Not found'); return; }
         res.writeHead(200, { 'content-type': MIME['.html'] });
@@ -72,7 +73,10 @@ class Room {
     /** @type {{id:string, clientId?:string, name:string, isBot:boolean, level?:string, avatar:string, ws?:any, connected:boolean}[]} */
     this.seats = [];
     this.hostId = null;
-    this.settings = { targetScore: 5000, target: 0, turnTimer: 60, botLevel: 'normal', payloads: true, events: true, hacker: false, commentary: true, hotline: true };
+    this.settings = {
+      targetScore: 5000, target: 0, turnTimer: 60, botLevel: 'normal',
+      payloads: true, events: true, hacker: false, commentary: true, hotline: true, bonding: true, contracts: true, copilot: true,
+    };
     this.status = 'lobby';
     this.game = null;
     this.touched = Date.now();
@@ -92,8 +96,9 @@ class Room {
   addBot(level = 'normal') {
     if (this.seats.length >= MAX_SEATS) return;
     const used = new Set(this.seats.map((s) => s.name));
-    const name = BOT_NAMES.find((n) => !used.has(n)) || `Bot ${this.seats.length}`;
-    this.seats.push({ id: shortId(), name, isBot: true, level, avatar: `bot${BOT_NAMES.indexOf(name) % 6}`, connected: true });
+    const free = BOT_NAMES.filter((n) => !used.has(n));
+    const name = free[crypto.randomInt(free.length)];
+    this.seats.push({ id: shortId(), name, isBot: true, level, avatar: botAvatar(name), connected: true });
   }
 
   publicInfo() {
@@ -272,7 +277,7 @@ wss.on('connection', (ws) => {
         if (room.game?.state?.phase !== 'matchOver') return;
         room.backToLobby();
         return;
-      case 'action': case 'extension': case 'ready': case 'emote':
+      case 'action': case 'extension': case 'ready': case 'emote': case 'advice':
         room.game?.handle(i, msg);
         return;
     }
@@ -288,7 +293,7 @@ wss.on('connection', (ws) => {
       r.seats.splice(i, 1);
       if (!r.seats.some((s) => s.id === r.hostId)) r.hostId = r.seats.find((s) => !s.isBot)?.id ?? null;
     } else {
-      // en partie : le siège passe en pilote automatique
+      // en partie : un robot joue à sa place
       r.seats[i].connected = false;
       r.seats[i].ws = null;
       r.seats[i].clientId = null;
@@ -318,7 +323,7 @@ function applySettings(room, s) {
   if ([0, 512, 768, 1024].includes(s.target)) st.target = s.target;
   if ([0, 30, 60, 90].includes(s.turnTimer)) st.turnTimer = s.turnTimer;
   if (['easy', 'normal', 'hard'].includes(s.botLevel)) st.botLevel = s.botLevel;
-  for (const k of ['payloads', 'events', 'hacker', 'commentary', 'hotline']) if (typeof s[k] === 'boolean') st[k] = s[k];
+  for (const k of ['payloads', 'events', 'hacker', 'commentary', 'hotline', 'bonding', 'contracts', 'copilot']) if (typeof s[k] === 'boolean') st[k] = s[k];
 }
 
 function cleanupRoom(r) {
