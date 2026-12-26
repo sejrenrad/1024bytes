@@ -8,16 +8,16 @@ Le *Mille Bornes* des geeks : un jeu de cartes qui se joue sur une carte mère. 
 
 On joue seul contre des robots, ou en ligne jusqu'à quatre, sur ordinateur, tablette ou téléphone. Pas de publicité, pas de compte, pas de pistage.
 
-**[Jouer dans le navigateur](https://sejrenrad.github.io/1024bytes/)** · **[Imprimer les cartes](../../releases/latest/download/1024-Bytes-cards.pdf)** · [toutes les versions](../../releases)
+**[Voir le site](https://sejrenrad.github.io/1024bytes/)** · **[Jouer dans le navigateur](https://sejrenrad.github.io/1024bytes/play/)** · **[Imprimer les cartes](../../releases/latest/download/1024-Bytes-cards.pdf)** · [toutes les versions](../../releases)
 
 <p align="center">
-<img src="docs/screenshots/table.webp" width="780" alt="Une manche en cours, sur ordinateur">
+<img src="https://sejrenrad.github.io/1024bytes/screenshots/table.webp" width="780" alt="Une manche en cours, sur ordinateur">
 </p>
 <p align="center">
-<img src="docs/screenshots/phone-home.webp" width="190" alt="L'accueil">
-<img src="docs/screenshots/phone-table.webp" width="190" alt="La table sur un téléphone">
-<img src="docs/screenshots/phone-captcha.webp" width="190" alt="Une carte Captcha : prouvez que vous n'êtes pas un robot">
-<img src="docs/screenshots/phone-file.webp" width="190" alt="Fin de manche : le fichier est envoyé">
+<img src="https://sejrenrad.github.io/1024bytes/screenshots/phone-home.webp" width="190" alt="L'accueil">
+<img src="https://sejrenrad.github.io/1024bytes/screenshots/phone-table.webp" width="190" alt="La table sur un téléphone">
+<img src="https://sejrenrad.github.io/1024bytes/screenshots/phone-captcha.webp" width="190" alt="Une carte Captcha : prouvez que vous n'êtes pas un robot">
+<img src="https://sejrenrad.github.io/1024bytes/screenshots/phone-file.webp" width="190" alt="Fin de manche : le fichier est envoyé">
 </p>
 
 ## Ce qu'il contient

@@ -28,11 +28,11 @@ The server is authoritative: a client only ever receives its own hand and what i
 
 ## The pictures
 
-`node tools/screenshots.mjs` takes the pictures of the README again, from the real game. It needs Chrome or Chromium. Run it when the looks change.
+The website and the READMEs show pictures of the real game, in rounds set up by hand. GitHub takes them again on every push to `main`, so they always match it: a missing or blank picture stops the build. They are not in the repository. To see them before a push, `node tools/screenshots.mjs` puts them in `screenshots/`; it needs Chrome or Chromium.
 
 ## Release it
 
-On every push to `main`, GitHub Actions ([`build.yml`](../.github/workflows/build.yml)) runs the tests, prints the cards to a PDF and updates the website. The website is the solo game, prepared by `node tools/site.mjs`; it goes online only if the repository is public.
+On every push to `main`, GitHub Actions ([`build.yml`](../.github/workflows/build.yml)) runs the tests, prints the cards to a PDF, takes the pictures and updates the website. The website is a presentation page in English and French (`site/`), with the solo game in `play/`. `node tools/site.mjs` puts it together in `_site/`; it goes online only if the repository is public.
 
 To release an update, raise `version` in `package.json` and `package-lock.json`. The workflow publishes the new version by itself, with the PDF. Its notes are the message of the commit that raised the version.
 
@@ -59,5 +59,6 @@ public/
   css/                 base, home, table, sheets
   print.html           the printable cards
 test/                  rules, online play, simulations
-tools/                 the website and the pictures of the README
+site/                  the presentation page
+tools/                 puts the website together, takes the pictures
 ```

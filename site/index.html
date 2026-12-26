@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>1024 Bytes · the geek’s Mille Bornes</title>
+<meta name="description" content="A free card game played on a motherboard: send exactly 1024 bytes before the others, and cut their connection on the way. Play it in your browser, or print the cards.">
+<meta property="og:title" content="1024 Bytes">
+<meta property="og:description" content="The geek’s Mille Bornes: send exactly 1024 bytes before the others, and cut their connection on the way.">
+<meta property="og:image" content="https://sejrenrad.github.io/1024bytes/screenshots/table.webp">
+<meta name="theme-color" content="#14181c">
+<link rel="icon" href="play/img/favicon.svg" type="image/svg+xml">
+<!-- Fonts, colours, keys and board of the game itself: the website cannot drift away from it. -->
+<link rel="stylesheet" href="play/css/base.css">
+<style>
+html, body { height: auto; }
+body { font-size: 18px; background: var(--paper); }
+a { color: inherit; }
+img { display: block; max-width: 100%; height: auto; }
+.wrap { position: relative; max-width: 1180px; margin: 0 auto; padding-inline: max(22px, env(safe-area-inset-left)); }
+h2 { font-size: clamp(28px, 3.4vw, 42px); font-weight: 900; letter-spacing: -.02em; }
+h3 { font-size: 21px; font-weight: 850; }
+.more { font-weight: 700; text-underline-offset: 4px; text-decoration-color: var(--orange); text-decoration-thickness: 2px; }
+
+.bar { background: var(--night); color: #fff; --focus: #ffd35c; }
+.bar .wrap { display: flex; align-items: center; justify-content: space-between; height: 56px; }
+.name { display: flex; align-items: center; gap: 10px; font-weight: 900; }
+.name span { width: 30px; }
+.langs button { min-height: 44px; padding: 0 13px; border-radius: 9px; font-size: 16px; font-weight: 700; color: var(--on-dark); }
+.langs button[aria-pressed='true'] { color: #fff; text-decoration: underline; text-decoration-color: var(--orange); text-decoration-thickness: 3px; text-underline-offset: 7px; }
+@media (hover: hover) { .langs button:hover { background: var(--graphite-2); } }
+
+.hero { position: relative; color: #fff; --focus: #ffd35c; }
+.hero .wrap { display: grid; grid-template-columns: minmax(0, 1fr) 356px; gap: 64px; align-items: center; padding-block: 56px 64px; }
+.hero .wrap > * { min-width: 0; }
+.logo { display: grid; justify-content: center; max-width: 640px; padding: 20px; border-radius: 10px; background: #12171c; box-shadow: 0 2px 3px rgb(0 0 0 / .3), 0 22px 40px -18px rgb(0 0 0 / .7); }
+.logo canvas { display: block; }
+.word { display: block; margin-top: 24px; font-size: clamp(58px, 9vw, 112px); font-weight: 1000; line-height: .8; letter-spacing: -.045em; }
+.hero p { max-width: 38ch; margin-top: 26px; font-size: clamp(20px, 2vw, 25px); font-weight: 600; line-height: 1.32; }
+.hero .note { margin-top: 18px; font-size: 16px; font-weight: 500; }
+.go { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 30px; }
+.go .btn { text-decoration: none; }
+.phone { height: 736px; padding: 11px; border-radius: 42px; background: #0e1216; box-shadow: inset 0 0 0 2px #39434c, 0 34px 60px -26px rgb(0 0 0 / .8); }
+/* A 390 × 834 screen, as on a real phone, scaled to the 334 pixels of the frame. */
+.phone iframe { width: 390px; height: 834px; border: 0; border-radius: 37px; background: #0e6849; transform: scale(.8564); transform-origin: 0 0; }
+
+.show { padding-block: 72px 64px; background: var(--night); color: #fff; }
+.show .text { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 48px; align-items: end; }
+.show p { color: var(--on-dark); }
+/* A monitor: its bezel, its power light. */
+.monitor { position: relative; margin: 34px 0 0; padding: 14px 14px 34px; border-radius: 14px; background: #0c0f12; box-shadow: inset 0 0 0 2px #39434c; }
+.monitor img { width: 100%; border-radius: 4px; }
+.monitor::after { content: ''; position: absolute; right: 24px; bottom: 14px; width: 14px; height: 6px; border-radius: 2px; background: var(--led); }
+.phones { display: grid; grid-template-columns: repeat(4, 1fr); gap: 22px; margin-top: 40px; }
+.phones figure { margin: 0; }
+.phones img { width: 100%; border-radius: 18px; box-shadow: 0 0 0 2px #39434c; }
+.phones figcaption { margin-top: 12px; font-size: 16px; line-height: 1.35; color: var(--on-dark); }
+
+.how { padding-block: 72px; }
+.steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 40px; margin: 38px 0 0; padding: 0; list-style: none; }
+.steps li { container-type: inline-size; }
+.fan { --w: min(144px, 45cqw); display: flex; height: calc(var(--w) * 1.49); margin-bottom: 20px; }
+.fan > span { flex: 0 0 var(--w); }
+.fan > span + span { margin-left: calc(var(--w) * -.4); }
+.fan svg { width: var(--w); filter: drop-shadow(0 6px 9px rgb(8 12 16 / .35)); }
+.steps p { margin-top: 6px; max-width: 34ch; }
+.cards { padding-block: 0 80px; }
+.cards .lead { max-width: 60ch; margin-top: 12px; }
+.families { width: 100%; margin-top: 28px; border-collapse: collapse; }
+.families th { padding: 0 12px 8px 0; text-align: left; font-size: 16px; color: var(--ink-2); }
+.families td { width: 33.3%; padding: 12px 12px 12px 0; border-top: 1px solid var(--edge); }
+.families td > div { display: flex; align-items: center; gap: 13px; }
+.families svg { flex: none; width: 46px; }
+.families b { display: block; line-height: 1.2; }
+.families small { display: block; font-size: 16px; line-height: 1.3; color: var(--ink-2); }
+
+.rules { position: relative; padding-block: 72px; color: #fff; }
+.labels { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; margin-top: 30px; }
+/* Same label as the contracts of the game, bar code included. */
+.label { position: relative; padding: 18px 58px 20px 20px; border-radius: 6px; background: var(--panel); color: var(--ink); box-shadow: 0 2px 3px rgb(0 0 0 / .28), 0 14px 22px -10px rgb(0 0 0 / .55); }
+.label::after { content: ''; position: absolute; right: 16px; top: 16px; bottom: 16px; width: 24px; background: repeating-linear-gradient(var(--ink) 0 3px, transparent 0 6px, var(--ink) 0 7px, transparent 0 12px, var(--ink) 0 17px, transparent 0 20px, var(--ink) 0 22px, transparent 0 27px); opacity: .8; }
+.label h3 { font-size: 24px; }
+.label p { margin-top: 6px; font-size: 17px; }
+
+.also { padding-block: 72px; }
+.also .wrap { display: grid; grid-template-columns: 1fr 1fr; gap: 56px; }
+.also p { margin-top: 10px; max-width: 46ch; }
+pre { margin: 18px 0; padding: 18px 20px; border-radius: 9px; background: var(--night); color: #fff; font: 500 17px/1.7 var(--mono); overflow-x: auto; }
+pre i { font-style: normal; color: var(--led); user-select: none; -webkit-user-select: none; }
+footer { padding-block: 28px calc(34px + env(safe-area-inset-bottom)); background: var(--night); color: var(--on-dark); font-size: 16px; --focus: #ffd35c; }
+footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px 32px; }
+footer nav { display: flex; flex-wrap: wrap; gap: 10px 24px; }
+
+@media (max-width: 960px) {
+  .hero .wrap { grid-template-columns: minmax(0, 1fr); }
+  .phone { display: none; }
+  .show .text, .also .wrap { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 760px) {
+  body { font-size: 17px; }
+  .hero .wrap { padding-block: 34px 44px; }
+  .logo { padding: 13px; }
+  .show, .how, .rules, .also { padding-block: 52px; }
+  .cards { padding-block: 0 56px; }
+  .monitor { margin-inline: -10px; padding: 8px 8px 24px; }
+  .monitor::after { bottom: 9px; }
+  .phones { grid-template-columns: repeat(4, 208px); gap: 14px; margin-inline: -22px; padding: 3px 22px 14px; overflow-x: auto; scroll-snap-type: x proximity; scroll-padding-inline: 22px; }
+  .phones figure { scroll-snap-align: start; }
+  .steps, .labels { grid-template-columns: minmax(0, 1fr); }
+  .steps { gap: 44px; }
+  .families td { vertical-align: top; }
+  .families td > div { flex-direction: column; align-items: flex-start; gap: 7px; }
+  .families svg { width: 40px; }
+  .families b, .families small { font-size: 15px; }
+}
+</style>
+</head>
+<body>
+
+<header class="bar"><div class="wrap">
+  <span class="name"><span id="chip" aria-hidden="true"></span>1024 Bytes</span>
+  <div class="langs" role="group" aria-label="Language"><button type="button" data-l="en" lang="en">English</button><button type="button" data-l="fr" lang="fr">Français</button></div>
+</div></header>
+
+<main>
+<section class="hero" data-board="0">
+  <div class="board" aria-hidden="true"></div>
+  <div class="wrap">
+    <div>
+      <h1><span class="sr-only">1024</span><span class="logo" id="logo" aria-hidden="true"></span> <span class="word">Bytes</span></h1>
+      <p data-fr="Le Mille Bornes des geeks. Envoyez exactement 1024 bytes avant les autres, et coupez-leur la connexion au passage.">The geek’s Mille Bornes. Send exactly 1024 bytes before the others, and cut their connection on the way.</p>
+      <div class="go">
+        <a class="btn btn-go btn-lg" href="play/" data-fr="Jouer dans le navigateur">Play in your browser</a>
+        <a class="btn btn-lg" href="https://github.com/sejrenrad/1024bytes/releases/latest/download/1024-Bytes-cards.pdf" data-fr="Imprimer les cartes">Print the cards</a>
+      </div>
+      <p class="note" data-fr="Gratuit, sans publicité ni compte. Sur ordinateur, tablette ou téléphone.">Free, no ads, no account. The game itself is in French: the cards are explained below.</p>
+    </div>
+    <div class="phone"><iframe title="1024 Bytes" loading="lazy"></iframe></div>
+  </div>
+</section>
+
+<section class="show">
+  <div class="wrap">
+    <div class="text">
+      <h2 data-fr="Tout se passe sur une carte mère">Everything happens on a motherboard</h2>
+      <p data-fr="Chaque joueur remplit sa barre de diodes, byte après byte. Les robots ont leur caractère : HAL 9000 attend que vous touchiez au but, Bender est rancunier.">Each player fills a bar of lights, byte after byte. The robots have a temper: HAL 9000 waits until you are almost there, and Bender holds a grudge.</p>
+    </div>
+    <figure class="monitor"><img src="screenshots/table.webp" width="1360" height="800" alt="A round in progress, on a computer" data-alt-fr="Une manche en cours, sur ordinateur"></figure>
+    <div class="phones" tabindex="0" role="group" aria-label="On a phone" data-label-fr="Sur un téléphone">
+      <figure><img src="screenshots/phone-home.webp" width="546" height="1182" alt="" loading="lazy"><figcaption data-fr="Choisissez votre machine.">Pick your machine.</figcaption></figure>
+      <figure><img src="screenshots/phone-table.webp" width="546" height="1182" alt="" loading="lazy"><figcaption data-fr="La même table, sur un téléphone.">The same table, on a phone.</figcaption></figure>
+      <figure><img src="screenshots/phone-captcha.webp" width="546" height="1182" alt="" loading="lazy"><figcaption data-fr="Une carte Captcha : prouvez que vous n’êtes pas un robot.">A Captcha card: prove that you are not a robot.</figcaption></figure>
+      <figure><img src="screenshots/phone-file.webp" width="546" height="1182" alt="" loading="lazy"><figcaption data-fr="Fin de manche : votre fichier est arrivé.">End of a round: your file has arrived.</figcaption></figure>
+    </div>
+  </div>
+</section>
+
+<section class="how">
+  <div class="wrap">
+    <h2 data-fr="Comment on joue">How it is played</h2>
+    <ol class="steps">
+      <li><div class="fan" data-cards="allow" aria-hidden="true"></div><h3 data-fr="Ouvrez la connexion">Open the connection</h3><p data-fr="Sans une carte ALLOW, rien ne passe le pare-feu.">Nothing gets through the firewall without an ALLOW card.</p></li>
+      <li><div class="fan" data-cards="d64 d128 d256" aria-hidden="true"></div><h3 data-fr="Envoyez vos bytes">Send your bytes</h3><p data-fr="De 16 à 256 par carte, jusqu’à 1024 tout rond.">From 16 to 256 a card, up to 1024 and not one more.</p></li>
+      <li><div class="fan" data-cards="blackout crash digger" aria-hidden="true"></div><h3 data-fr="Coupez les autres">Cut the others off</h3><p data-fr="Ils devront réparer avant de pouvoir repartir.">They have to repair before they can go on.</p></li>
+    </ol>
+  </div>
+</section>
+
+<section class="cards">
+  <div class="wrap">
+    <h2 data-fr="Chaque attaque a sa parade, et sa botte">Every attack has a repair, and a card that stops it for good</h2>
+    <p class="lead" data-fr="La botte protège pour toute la manche. Gardée en main, elle part toute seule quand on vous attaque : c’est le Hotfix, et 300 points de plus.">That last card protects you for the whole round. Keep it in your hand and it plays itself the moment you are attacked: that is the Hotfix, worth 300 extra points.</p>
+    <table class="families"><thead><tr><th scope="col" data-fr="Attaque">Attack</th><th scope="col" data-fr="Parade">Repair</th><th scope="col" data-fr="Botte">For good</th></tr></thead><tbody id="families"></tbody></table>
+  </div>
+</section>
+
+<section class="rules" data-board="2">
+  <div class="board" aria-hidden="true"></div>
+  <div class="wrap">
+    <h2 data-fr="Trois formules de règles">Three sets of rules</h2>
+    <div class="labels">
+      <div class="label"><h3>Stable</h3><p data-fr="Le Mille Bornes tout simple, avec 106 cartes.">Plain Mille Bornes, with 106 cards.</p></div>
+      <div class="label"><h3>Bêta</h3><p data-fr="Des contrats, des événements réseau, une hotline et des fichiers à collectionner.">Contracts, network events, a hotline and files to collect.</p></div>
+      <div class="label"><h3>Nightly</h3><p data-fr="Toute la Bêta, plus 22 cartes Hack : VPN, phishing, DDoS, Ctrl+Z…">All of Bêta, plus 22 Hack cards: VPN, phishing, DDoS, Ctrl+Z…</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="also">
+  <div class="wrap">
+    <div>
+      <h2 data-fr="Entre amis">With friends</h2>
+      <p data-fr="Des salons de deux à quatre joueurs, avec un code de quatre caractères. Ils demandent le petit serveur fourni avec le jeu :">Rooms for two to four players, with a four-character code. They need the small server that comes with the game:</p>
+      <pre><code><i>$ </i>npm install
+<i>$ </i>npm start</code></pre>
+      <a class="more" href="https://github.com/sejrenrad/1024bytes/blob/main/docs/DEVELOPMENT.md#play-online-with-friends" data-href-fr="https://github.com/sejrenrad/1024bytes/blob/main/docs/fr/DEVELOPMENT.md#jouer-en-ligne-avec-des-amis" data-fr="Comment l’héberger">How to host it</a>
+    </div>
+    <div>
+      <h2 data-fr="Sur papier">On paper</h2>
+      <p data-fr="Les 128 cartes au format poker, neuf par page A4, avec leurs aide-mémoire. On peut choisir ce que l’on imprime, dos des cartes compris.">All 128 cards at poker size, nine to an A4 page, with their cheat sheets. You can choose what to print, card backs included.</p>
+      <p><a class="more" href="play/print.html" data-fr="Ouvrir la page d’impression">Open the printing page</a></p>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer><div class="wrap">
+  <span data-fr="D’après le Mille Bornes d’Edmond Dujardin (1954).">After Edmond Dujardin’s Mille Bornes (1954).</span>
+  <nav aria-label="GitHub">
+    <a href="https://github.com/sejrenrad/1024bytes" data-fr="Code source">Source code</a>
+    <a href="https://github.com/sejrenrad/1024bytes/blob/main/docs/RULES.md" data-href-fr="https://github.com/sejrenrad/1024bytes/blob/main/docs/fr/RULES.md" data-fr="Toutes les règles">All the rules</a>
+    <a href="https://github.com/sejrenrad/1024bytes/blob/main/docs/CREDITS.md" data-href-fr="https://github.com/sejrenrad/1024bytes/blob/main/docs/fr/CREDITS.md" data-fr="Sources et licences">Sources and licences</a>
+  </nav>
+</div></footer>
+
+<script type="module">
+// The drawings come from the game: its board, its logo, its cards.
+import { mountBoard } from './play/js/art/board.js';
+import { mountLogo, chipSVG } from './play/js/art/logo.js';
+import { cardSVG } from './play/js/art/card-art.js';
+import { emblemSVG } from './play/js/art/emblems.js';
+import { CARD_TYPES, FAMILIES } from './play/js/cards.js';
+
+const $$ = (sel) => [...document.querySelectorAll(sel)];
+$$('.board').forEach(mountBoard);
+mountLogo(document.querySelector('#logo'), !matchMedia('(prefers-reduced-motion: reduce)').matches);
+document.querySelector('#chip').innerHTML = chipSVG();
+$$('[data-cards]').forEach((el) => { el.innerHTML = el.dataset.cards.split(' ').map((t) => `<span>${cardSVG(t)}</span>`).join(''); });
+
+// What the French names mean, for the English page. The French page shows the second line of the card.
+const MEANING = {
+  deny: 'Firewall block', throttle: 'Speed cap', blackout: 'Power cut', crash: 'Kernel panic', digger: 'An excavator, through the fibre',
+  allow: 'The firewall lets you in', upgrade: 'Full speed again', generator: 'Generator', backup: 'Restored from a backup', splice: 'The fibre is spliced',
+  root: 'Root access', ups: 'Battery backup (UPS)', standby: 'A second machine takes over', mesh: 'Two links instead of one',
+};
+document.querySelector('#families').innerHTML = Object.values(FAMILIES).map((f) => `<tr>${['hazard', 'remedy', 'safety'].map((k) => {
+  const { name, sub } = CARD_TYPES[f[k]];
+  return `<td><div>${emblemSVG(f[k])}<span><b>${name}</b><small data-fr="${sub}">${MEANING[f[k]]}</small></span></div></td>`;
+}).join('')}</tr>`).join('');
+
+// English is in the page, French in data-fr. The choice follows the browser, then the buttons.
+const texts = $$('[data-fr]').map((el) => [el, 'textContent', el.textContent, el.dataset.fr]);
+const attrs = [['href', 'hrefFr'], ['alt', 'altFr'], ['aria-label', 'labelFr']].flatMap(([name, key]) => $$('*').filter((el) => el.dataset[key]).map((el) => [el, name, el.getAttribute(name), el.dataset[key]]));
+function speak(lang) {
+  const i = lang === 'fr' ? 3 : 2;
+  document.documentElement.lang = lang;
+  document.title = lang === 'fr' ? '1024 Bytes · le Mille Bornes des geeks' : '1024 Bytes · the geek’s Mille Bornes';
+  texts.forEach((t) => { t[0].textContent = t[i]; });
+  attrs.forEach((t) => t[0].setAttribute(t[1], t[i]));
+  $$('.phones figure').forEach((f) => { f.firstChild.alt = f.lastChild.textContent; });
+  $$('[data-l]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.l === lang));
+}
+$$('[data-l]').forEach((b) => b.addEventListener('click', () => speak(b.dataset.l)));
+speak((navigator.language || 'en').startsWith('fr') ? 'fr' : 'en');
+
+// The real game, in the phone, when there is room for it.
+const wide = matchMedia('(min-width: 961px)');
+const play = () => { const f = document.querySelector('.phone iframe'); if (wide.matches && !f.src) f.src = 'play/'; };
+wide.addEventListener('change', play);
+play();
+</script>
+</body>
+</html>

@@ -1,4 +1,4 @@
-// Prend les images du README dans le vrai jeu : docs/screenshots/*.webp
+// Prend les images du site et des README dans le vrai jeu : screenshots/*.webp. Le workflow le fait à chaque envoi.
 //   node tools/screenshots.mjs        (CHROME=/chemin/vers/chrome pour choisir le navigateur)
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -7,7 +7,7 @@ import { CARD_TYPES } from '../public/js/cards.js';
 import { createMatch } from '../public/js/engine.js';
 
 const PORT = 8123;
-const OUT = new URL('../docs/screenshots/', import.meta.url);
+const OUT = new URL('../screenshots/', import.meta.url);
 const WIDE = { width: 1360, height: 800, deviceScaleFactor: 1, mobile: false };
 const PHONE = { width: 390, height: 844, deviceScaleFactor: 1.4, mobile: true };
 const sleep = (ms) => new Promise((done) => { setTimeout(done, ms); });
@@ -98,6 +98,7 @@ try {
     await run('document.activeElement?.blur()'); await sleep(200);
     const { data } = await tab('Page.captureScreenshot', { format: 'webp', quality: 84 });
     const picture = Buffer.from(data, 'base64');
+    if (picture.length < 15000) throw new Error(`${shot.name}.webp est vide ou presque (${picture.length} octets).`);
     writeFileSync(new URL(`${shot.name}.webp`, OUT), picture);
     console.log(`${shot.name}.webp`, `${Math.round(picture.length / 1024)} Ko`);
   }));

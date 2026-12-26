@@ -28,11 +28,11 @@ Le serveur fait autorité : un client ne reçoit que sa propre main et ce qui es
 
 ## Les images
 
-`node tools/screenshots.mjs` reprend les images du README dans le vrai jeu. Il faut Chrome ou Chromium. À relancer quand l'apparence change.
+Le site et les README montrent des images du vrai jeu, dans des manches préparées à la main. GitHub les reprend à chaque envoi sur `main`, elles correspondent donc toujours au jeu : une image manquante ou vide arrête la construction. Elles ne sont pas dans le dépôt. Pour les voir avant un envoi, `node tools/screenshots.mjs` les met dans `screenshots/` ; il faut Chrome ou Chromium.
 
 ## Le publier
 
-À chaque envoi sur `main`, GitHub Actions ([`build.yml`](../../.github/workflows/build.yml)) lance les tests, imprime les cartes dans un PDF et met le site à jour. Le site est le jeu en solo, préparé par `node tools/site.mjs` ; il n'est mis en ligne que si le dépôt est public.
+À chaque envoi sur `main`, GitHub Actions ([`build.yml`](../../.github/workflows/build.yml)) lance les tests, imprime les cartes dans un PDF, prend les images et met le site à jour. Le site est une page de présentation en anglais et en français (`site/`), avec le jeu en solo dans `play/`. `node tools/site.mjs` l'assemble dans `_site/` ; il n'est mis en ligne que si le dépôt est public.
 
 Pour publier une mise à jour, augmentez `version` dans `package.json` et `package-lock.json`. Le workflow publie tout seul la nouvelle version, avec le PDF. Ses notes sont le message du commit qui a changé la version.
 
@@ -59,5 +59,6 @@ public/
   css/                 base, accueil, table, fenêtres
   print.html           les cartes à imprimer
 test/                  règles, parties en ligne, simulations
-tools/                 le site et les images du README
+site/                  la page de présentation
+tools/                 assemble le site, prend les images
 ```

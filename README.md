@@ -8,16 +8,16 @@ The geek's *Mille Bornes*: a card game played on a motherboard. Send exactly 102
 
 Play alone against robots, or online with up to four players, on a computer, a tablet or a phone. No ads, no account, no tracking. The game is in French.
 
-**[Play in your browser](https://sejrenrad.github.io/1024bytes/)** · **[Print the cards](../../releases/latest/download/1024-Bytes-cards.pdf)** · [all versions](../../releases)
+**[See the website](https://sejrenrad.github.io/1024bytes/)** · **[Play in your browser](https://sejrenrad.github.io/1024bytes/play/)** · **[Print the cards](../../releases/latest/download/1024-Bytes-cards.pdf)** · [all versions](../../releases)
 
 <p align="center">
-<img src="docs/screenshots/table.webp" width="780" alt="A round in progress, on a computer">
+<img src="https://sejrenrad.github.io/1024bytes/screenshots/table.webp" width="780" alt="A round in progress, on a computer">
 </p>
 <p align="center">
-<img src="docs/screenshots/phone-home.webp" width="190" alt="Home page">
-<img src="docs/screenshots/phone-table.webp" width="190" alt="The table on a phone">
-<img src="docs/screenshots/phone-captcha.webp" width="190" alt="A Captcha card: prove that you are not a robot">
-<img src="docs/screenshots/phone-file.webp" width="190" alt="End of a round: the file is sent">
+<img src="https://sejrenrad.github.io/1024bytes/screenshots/phone-home.webp" width="190" alt="Home page">
+<img src="https://sejrenrad.github.io/1024bytes/screenshots/phone-table.webp" width="190" alt="The table on a phone">
+<img src="https://sejrenrad.github.io/1024bytes/screenshots/phone-captcha.webp" width="190" alt="A Captcha card: prove that you are not a robot">
+<img src="https://sejrenrad.github.io/1024bytes/screenshots/phone-file.webp" width="190" alt="End of a round: the file is sent">
 </p>
 
 ## What is in it

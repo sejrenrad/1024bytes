@@ -1,5 +1,6 @@
 node_modules/
 
-# Fabriqués par tools/site.mjs et par le workflow
+# Fabriqués par tools/ et par le workflow
 _site/
+screenshots/
 *.pdf
