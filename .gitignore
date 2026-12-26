@@ -1,0 +1,4 @@
+node_modules/
+
+# Fabriqué par le workflow : les cartes à imprimer
+*.pdf

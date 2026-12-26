@@ -1,0 +1,61 @@
+# Plays thousands of rounds between robots, prints the cards to a PDF,
+# and releases the game when the version number (package.json) is new.
+name: Build
+on:
+  push: { branches: [main] }
+  pull_request:
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: { group: "build-${{ github.ref }}", cancel-in-progress: "${{ github.event_name == 'pull_request' }}" }
+
+jobs:
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+
+  cards:
+    name: Print the cards
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - run: |
+          PORT=8123 nohup node server.js > /dev/null 2>&1 &
+          curl -s --retry 30 --retry-delay 1 --retry-connrefused -o /dev/null http://127.0.0.1:8123/
+          google-chrome --headless=new --no-sandbox --no-pdf-header-footer --virtual-time-budget=20000 \
+            --print-to-pdf=1024-Bytes-cards.pdf http://127.0.0.1:8123/print.html
+          # Twelve pages of cards: a blank or half-loaded page would be much lighter.
+          test "$(stat -c %s 1024-Bytes-cards.pdf)" -gt 500000
+      - uses: actions/upload-artifact@v7
+        with: { name: cards, path: 1024-Bytes-cards.pdf, if-no-files-found: error }
+
+  release:
+    name: Release
+    needs: [test, cards]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - uses: actions/download-artifact@v8
+        with: { name: cards }
+      # The notes are the message of the commit that raised the version number.
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          V="v$(node -p "require('./package.json').version")"
+          if gh release view "$V" > /dev/null 2>&1; then echo "::notice::$V is already released. Raise the version in package.json to release another one."; exit 0; fi
+          sha256sum 1024-Bytes-cards.pdf | tee 1024-Bytes-cards.pdf.sha256
+          { echo "**1024-Bytes-cards.pdf** is the deck to print, nine cards to an A4 page. To play on a screen, download the source code, then \`npm install\` and \`npm start\`."; echo
+            git log -1 --format=%b -- package.json; } > notes.md
+          gh release create "$V" 1024-Bytes-cards.pdf 1024-Bytes-cards.pdf.sha256 --target "$GITHUB_SHA" --title "1024 Bytes ${V#v}" --generate-notes --notes-file notes.md

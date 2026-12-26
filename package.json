@@ -1,0 +1,15 @@
+{
+  "name": "1024-bytes",
+  "version": "1.0.0",
+  "description": "1024 Bytes — le Mille Bornes des geeks. Jeu de cartes multijoueur en ligne ou en solo contre des robots.",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test/simulate.js"
+  },
+  "engines": { "node": ">=18" },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}
