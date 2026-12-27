@@ -13,8 +13,12 @@ import { botAvatar } from './public/js/personas.js';
 
 const PORT = Number(process.env.PORT) || Number(process.argv[2]) || 8080; // node server.js [port]
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public');
+const { version } = JSON.parse(fs.readFileSync(path.join(ROOT, '../package.json'), 'utf8'));
 const MAX_SEATS = 4;
-const ROOM_TTL = 30 * 60 * 1000;
+const MINUTE = 60 * 1000;
+const EMPTY_TTL = 30 * MINUTE;  // un salon où il n'y a plus personne : le temps d'envoyer le code, téléphone en veille
+const IDLE_TTL = 120 * MINUTE;  // un salon ouvert où plus rien ne se passe
+const HOST_GRACE = Number(process.env.HOST_GRACE) || 20 * 1000; // l'hôte déconnecté garde son rôle le temps de recharger sa page ou d'envoyer l'invitation
 
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -26,12 +30,12 @@ const MIME = {
 
 const server = http.createServer((req, res) => {
   let p;
-  try { p = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { res.writeHead(400); res.end(); return; } // adresse mal formée
-  if (p === '/healthz') {
-    res.writeHead(200, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ ok: true, rooms: rooms.size }));
-    return;
-  }
+  try { p = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { p = '\0'; }
+  if (p.includes('\0')) { res.writeHead(400); res.end(); return; } // adresse mal formée
+  const json = (body) => { res.writeHead(200, { 'content-type': MIME['.json'], 'cache-control': 'no-store' }); res.end(JSON.stringify(body)); };
+  if (p === '/healthz') return json({ ok: true, rooms: rooms.size });
+  if (p === '/version.json') return json({ version });
+  if (p.startsWith('/salon/')) return json(rooms.get(p.slice(7).toUpperCase())?.invitation() ?? null);
   if (p.endsWith('/')) p += 'index.html';
   const file = path.normalize(path.join(ROOT, p));
   if (!file.startsWith(ROOT + path.sep)) { res.writeHead(403); res.end(); return; }
@@ -65,21 +69,58 @@ function newCode() {
 }
 
 const shortId = () => crypto.randomBytes(4).toString('hex');
-const clean = (s, max = 16) => String(s || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, max);
+/** Texte venu d'un joueur. Tout ce qui n'est ni un texte ni un nombre est ignoré. */
+const clean = (s, max = 16) => (typeof s === 'string' || typeof s === 'number' ? String(s).slice(0, 200).replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, max) : '');
 
 class Room {
   constructor(code) {
     this.code = code;
-    /** @type {{id:string, clientId?:string, name:string, isBot:boolean, level?:string, avatar:string, ws?:any, connected:boolean}[]} */
+    /** @type {{id:string, clientId?:string, name:string, isBot:boolean, level?:string, avatar:string, ws?:any, connected:boolean, leftAt?:number}[]} */
     this.seats = [];
     this.hostId = null;
+    this.ownerId = null; // qui a créé le salon : il redevient l'hôte dès qu'il revient
+    this.banned = new Set(); // joueurs retirés par l'hôte
     this.settings = {
       targetScore: 5000, target: 0, turnTimer: 60, botLevel: 'normal',
-      payloads: true, events: true, hacker: false, commentary: true, hotline: true, bonding: true, contracts: true, copilot: true,
+      payloads: true, events: true, hacker: false, commentary: true, hotline: true, bonding: true, contracts: true, reconnect: true, overflow: true,
     };
     this.status = 'lobby';
     this.game = null;
     this.touched = Date.now();
+    this.emptySince = null;
+  }
+
+  humans() {
+    return this.seats.filter((s) => !s.isBot && s.connected);
+  }
+
+  /** Deux joueurs du même nom ne se distinguent plus : « Omar », puis « Omar 2 ». */
+  freeName(name, seat = null) {
+    const taken = new Set(this.seats.filter((s) => s !== seat).map((s) => s.name));
+    let out = name;
+    for (let k = 2; taken.has(out); k++) out = `${name.slice(0, 14)} ${k}`;
+    return out;
+  }
+
+  /** L'hôte n'est plus là : passé le délai, le premier joueur présent prend la suite. */
+  passHost() {
+    const host = this.seats.find((s) => s.id === this.hostId);
+    if (host && (host.connected || Date.now() - host.leftAt < HOST_GRACE)) return;
+    const next = this.humans()[0];
+    if (!next || next.id === this.hostId) return;
+    this.hostId = next.id;
+    if (!this.seats.some((s) => s.id === this.ownerId)) this.ownerId = next.id;
+    this.broadcastRoom();
+  }
+
+  /** Ce que voit celui qui ouvre un lien d'invitation. */
+  invitation() {
+    return {
+      code: this.code,
+      open: this.status === 'lobby',
+      host: this.seats.find((s) => s.id === this.hostId)?.name || null,
+      players: this.seats.filter((s) => !s.isBot).map((s) => s.name),
+    };
   }
 
   seatOf(clientId) {
@@ -87,9 +128,10 @@ class Room {
   }
 
   addHuman(clientId, name, avatar, ws) {
-    const seat = { id: shortId(), clientId, name, avatar, isBot: false, ws, connected: true };
+    const seat = { id: shortId(), clientId, name: this.freeName(name), avatar, isBot: false, ws, connected: true };
     this.seats.push(seat);
-    if (!this.hostId) this.hostId = seat.id;
+    this.hostId ||= seat.id;
+    this.ownerId ||= seat.id;
     return seat;
   }
 
@@ -139,7 +181,7 @@ class Room {
     this.status = 'lobby';
     // retire les humains partis
     this.seats = this.seats.filter((s) => s.isBot || s.connected);
-    if (!this.seats.some((s) => s.id === this.hostId)) this.hostId = this.seats.find((s) => !s.isBot)?.id ?? null;
+    this.passHost();
     this.broadcastRoom();
   }
 }
@@ -155,12 +197,15 @@ const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 16 * 1024 });
 wss.on('connection', (ws) => {
   ws.isAlive = true;
   ws.on('pong', () => { ws.isAlive = true; });
+  ws.on('error', () => { /* message trop long ou mal formé : la connexion se ferme seule, le serveur continue */ });
   /** @type {Room|null} */
   let room = null;
   let clientId = null;
 
   const mySeat = () => (room ? room.seatOf(clientId) : -1);
   const fail = (message) => send(ws, { t: 'error', message });
+  /** Entrée refusée : l'accueil ne doit plus proposer ce salon. */
+  const refuse = (message, code) => send(ws, { t: 'error', message, refused: code });
 
   function attach(r, name, avatar) {
     room = r;
@@ -170,26 +215,34 @@ wss.on('connection', (ws) => {
       if (seat.ws && seat.ws !== ws) { send(seat.ws, { t: 'kicked', message: 'Connexion ouverte dans un autre onglet.' }); seat.ws.close(); }
       seat.ws = ws;
       seat.connected = true;
-      if (name) seat.name = name;
+      if (name) seat.name = r.freeName(name, seat);
+      if (seat.id === r.ownerId) r.hostId = seat.id;
       r.game?.setConnected(i, true);
     } else {
-      if (r.status !== 'lobby') return fail('Partie déjà commencée.');
+      if (r.status !== 'lobby') { room = null; return refuse('La partie a déjà commencé, sans place pour vous.', r.code); }
       if (r.seats.length >= MAX_SEATS) {
         const bot = r.seats.findIndex((s) => s.isBot);
-        if (bot < 0) return fail('Salon complet.');
+        if (bot < 0) { room = null; return refuse('Salon complet.', r.code); }
         r.seats.splice(bot, 1); // un humain remplace un robot
       }
       r.addHuman(clientId, name || 'Anonyme', avatar || 'user0', ws);
     }
     r.touched = Date.now();
+    r.emptySince = null;
+    r.passHost();
     r.broadcastRoom();
     if (r.game) r.game.push();
   }
 
   ws.on('message', (raw) => {
-    let msg;
-    try { msg = JSON.parse(raw); } catch { return; }
+    try { receive(JSON.parse(raw)); } catch (e) {
+      if (!(e instanceof SyntaxError)) console.error(e); // aucun message ne doit arrêter les autres parties
+    }
+  });
+
+  function receive(msg) {
     if (!msg || typeof msg.t !== 'string') return;
+    if (msg.t === 'ping') { send(ws, { t: 'pong' }); return; }
 
     if (msg.t === 'hello') {
       clientId = clean(msg.clientId, 64) || crypto.randomUUID();
@@ -215,8 +268,10 @@ wss.on('connection', (ws) => {
         return;
       }
       case 'join': {
-        const r = rooms.get(clean(msg.code, 4).toUpperCase());
-        if (!r) return fail('Salon introuvable. Vérifiez le code.');
+        const code = clean(msg.code, 4).toUpperCase();
+        const r = rooms.get(code);
+        if (!r) return refuse('Salon introuvable. Vérifiez le code.', code);
+        if (r.banned.has(clientId)) return refuse('L’hôte vous a retiré de ce salon.', code);
         if (room && room !== r) leave();
         attach(r, clean(msg.name) || 'Joueur', clean(msg.avatar, 12));
         return;
@@ -235,7 +290,7 @@ wss.on('connection', (ws) => {
     switch (msg.t) {
       case 'profile': {
         const seat = room.seats[i];
-        if (msg.name) seat.name = clean(msg.name) || seat.name;
+        if (clean(msg.name)) seat.name = room.freeName(clean(msg.name), seat);
         if (msg.avatar) seat.avatar = clean(msg.avatar, 12);
         room.broadcastRoom();
         return;
@@ -257,6 +312,7 @@ wss.on('connection', (ws) => {
         const k = room.seats.findIndex((x) => x.id === msg.seatId);
         if (k < 0 || room.seats[k].id === room.hostId) return;
         const [gone] = room.seats.splice(k, 1);
+        if (gone.clientId && gone.connected) room.banned.add(gone.clientId); // un absent libère seulement sa place
         if (gone.ws) { send(gone.ws, { t: 'kicked', message: 'L’hôte vous a retiré du salon.' }); }
         room.broadcastRoom();
         return;
@@ -277,43 +333,39 @@ wss.on('connection', (ws) => {
         if (room.game?.state?.phase !== 'matchOver') return;
         room.backToLobby();
         return;
-      case 'action': case 'extension': case 'ready': case 'emote': case 'advice':
+      case 'action': case 'extension': case 'ready': case 'emote':
         room.game?.handle(i, msg);
         return;
     }
-  });
+  }
 
   function leave() {
     if (!room) return;
     const r = room;
     const i = mySeat();
     room = null;
-    if (i < 0) return;
-    if (r.status === 'lobby') {
-      r.seats.splice(i, 1);
-      if (!r.seats.some((s) => s.id === r.hostId)) r.hostId = r.seats.find((s) => !s.isBot)?.id ?? null;
-    } else {
-      // en partie : un robot joue à sa place
-      r.seats[i].connected = false;
-      r.seats[i].ws = null;
-      r.seats[i].clientId = null;
+    if (i < 0 || r.seats[i].ws !== ws) return; // un autre onglet a repris la place
+    if (r.status === 'lobby') r.seats.splice(i, 1);
+    else {
+      // En partie : un robot joue à sa place. Son siège l'attend s'il revient avec le code.
+      Object.assign(r.seats[i], { connected: false, ws: null, leftAt: 0 });
       r.game?.setConnected(i, false);
     }
-    cleanupRoom(r);
+    r.passHost();
+    markEmpty(r);
     r.broadcastRoom();
   }
 
   ws.on('close', () => {
     if (!room) return;
-    const i = mySeat();
-    if (i < 0) return;
-    const seat = room.seats[i];
-    if (seat.ws !== ws) return;
-    seat.ws = null;
-    seat.connected = false;
-    room.game?.setConnected(i, false);
-    room.broadcastRoom();
-    cleanupRoom(room);
+    const r = room;
+    const seat = r.seats[mySeat()];
+    if (seat?.ws !== ws) return;
+    Object.assign(seat, { connected: false, ws: null, leftAt: Date.now() });
+    r.game?.setConnected(r.seats.indexOf(seat), false);
+    r.broadcastRoom();
+    markEmpty(r);
+    setTimeout(() => r.passHost(), HOST_GRACE + 50).unref();
   });
 });
 
@@ -323,31 +375,29 @@ function applySettings(room, s) {
   if ([0, 512, 768, 1024].includes(s.target)) st.target = s.target;
   if ([0, 30, 60, 90].includes(s.turnTimer)) st.turnTimer = s.turnTimer;
   if (['easy', 'normal', 'hard'].includes(s.botLevel)) st.botLevel = s.botLevel;
-  for (const k of ['payloads', 'events', 'hacker', 'commentary', 'hotline', 'bonding', 'contracts', 'copilot']) if (typeof s[k] === 'boolean') st[k] = s[k];
+  for (const k of ['payloads', 'events', 'hacker', 'commentary', 'hotline', 'bonding', 'contracts', 'reconnect', 'overflow']) if (typeof s[k] === 'boolean') st[k] = s[k];
 }
 
-function cleanupRoom(r) {
-  if (!r.seats.some((s) => !s.isBot && s.connected)) {
-    r.emptySince = r.emptySince || Date.now();
-  } else r.emptySince = null;
-}
+const markEmpty = (r) => { if (!r.humans().length) r.emptySince ||= Date.now(); };
 
-// Ping / nettoyage
+// Une connexion qui ne répond plus est fermée au bout de 10 à 20 s : le joueur passe « Absent ».
 setInterval(() => {
   for (const ws of wss.clients) {
     if (!ws.isAlive) { ws.terminate(); continue; }
     ws.isAlive = false;
     ws.ping();
   }
+}, 10 * 1000);
+
+setInterval(() => {
   const now = Date.now();
   for (const [code, r] of rooms) {
-    const empty = !r.seats.some((s) => !s.isBot && s.connected);
-    if ((empty && now - r.touched > 5 * 60 * 1000) || now - r.touched > ROOM_TTL * 4) {
+    if ((r.emptySince && now - r.emptySince > EMPTY_TTL) || now - r.touched > IDLE_TTL) {
       r.game?.destroy();
       rooms.delete(code);
     }
   }
-}, 30000);
+}, MINUTE);
 
 server.listen(PORT, () => {
   console.log(`\n  1024 Bytes en ligne → http://localhost:${PORT}\n`);

@@ -15,10 +15,17 @@ const FUN_NAMES = ['root', 'admin', 'guest', 'neo', 'n00b', 'sysop', 'kevin', 'a
 const SHOWCASE = ['d256', 'crash', 'allow', 'root', 'phishing', 'd16', 'blackout', 'backup', 'ups', 'vpn', 'd128'];
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
 
+const given = store.get('name');
 export const profile = {
-  name: store.get('name') || `${pick(FUN_NAMES)}${Math.floor(Math.random() * 90 + 10)}`,
+  name: typeof given === 'string' && given ? given.slice(0, 16) : `${pick(FUN_NAMES)}${Math.floor(Math.random() * 90 + 10)}`,
   avatar: /^user[0-7]$/.test(store.get('avatar')) ? store.get('avatar') : `user${Math.floor(Math.random() * MACHINES.length)}`,
 };
+// Le nom et la machine tirés au sort restent les mêmes d'une visite à l'autre.
+store.set('name', profile.name);
+store.set('avatar', profile.avatar);
+
+const listed = (names) => esc(names.join(', ').replace(/, ([^,]*)$/, ' et $1'));
+let room = null; // salon à rejoindre d'un geste : { code, mine, info }
 
 function renderMachine(animate) {
   const el = $('#machine');
@@ -47,12 +54,42 @@ export function refreshHome() {
   const resume = $('#btnResume');
   const solo = $('#btnSolo');
   resume.hidden = !g;
+  resume.className = `menu-key ${room ? '' : 'menu-key-go'}`;
   if (g) {
     const best = g.state.players[0].score;
-    setHTML(resume, `<b>Reprendre la partie</b><small>Manche ${g.state.round} contre ${esc(g.bots.map((b) => b.name).join(', ').replace(/, ([^,]*)$/, ' et $1'))}${best ? `, ${fmt(best)} pts` : ''}</small>`);
+    const against = `contre ${listed(g.bots.map((b) => b.name))}`;
+    setHTML(resume, g.state.phase === 'matchOver' ? `<b>Voir le podium</b><small>Match terminé ${against}</small>`
+      : `<b>Reprendre la partie</b><small>Manche ${g.state.round} ${against}${best ? `, ${fmt(best)} pts` : ''}</small>`);
   }
-  solo.className = `menu-key ${g ? '' : 'menu-key-go'}`;
-  setHTML(solo, g ? '<b>Nouvelle partie solo</b><small>Remplace la partie en cours</small>' : '<b>Jouer en solo</b><small>Contre 1 à 3 robots</small>');
+  solo.className = `menu-key ${g || room ? '' : 'menu-key-go'}`;
+  setHTML(solo, g ? `<b>Nouvelle partie solo</b><small>${g.state.phase === 'matchOver' ? 'Contre 1 à 3 robots' : 'Remplace la partie en cours'}</small>` : '<b>Jouer en solo</b><small>Contre 1 à 3 robots</small>');
+  const join = $('#btnRoom');
+  join.hidden = !room;
+  if (room) {
+    const others = room.info.players.filter((n) => (room.mine ? n !== profile.name : n !== room.info.host));
+    const at = `Salon ${esc(room.code)}${others.length ? `, avec ${listed(others)}` : ''}`;
+    setHTML(join, room.mine ? `<b>${room.info.open ? 'Revenir au salon' : 'Reprendre la partie en ligne'}</b><small>${at}</small>` : `<b>Rejoindre ${esc(room.info.host)}</b><small>${at}</small>`);
+  }
+}
+
+/**
+ * Propose un salon en premier bouton : celui d'un lien d'invitation, ou la partie en ligne qu'un onglet fermé a interrompue.
+ * @param {string|null} code
+ * @param {boolean} mine vrai si l'on y a déjà sa place
+ */
+export async function offerRoom(code, mine) {
+  room = null;
+  if (code && location.protocol !== 'file:') {
+    try {
+      const info = await (await fetch(`salon/${encodeURIComponent(code)}`)).json();
+      if (info && (mine || (info.open && info.host))) room = { code: info.code, mine, info };
+      else if (!mine) {
+        if (info) $('#joinCode').value = info.code; // celui qui y jouait déjà retrouve sa place avec ce code
+        toast(info ? `La partie de ${info.host || 'ce salon'} a déjà commencé. Vous y jouiez ? « Rejoindre » vous rend votre place.` : 'Ce salon n’existe plus : demandez un nouveau lien.', 'err');
+      }
+    } catch { /* site sans serveur, ou réseau coupé */ }
+  }
+  refreshHome();
 }
 
 /** @param {{onSolo:Function, onResume:Function, onCreate:Function, onJoin:(code:string)=>void, onRules:Function, onCollection:Function}} actions */
@@ -78,6 +115,7 @@ export function initHome(actions) {
 
   $('#btnResume').onclick = () => { unlock(); sfx('select'); actions.onResume(); };
   $('#btnSolo').onclick = () => { unlock(); sfx('select'); actions.onSolo(); };
+  $('#btnRoom').onclick = () => { unlock(); sfx('select'); actions.onJoin(room.code); };
   $('#btnCreate').onclick = () => { unlock(); actions.onCreate(); };
   $('#btnRules').onclick = () => actions.onRules();
   $('#btnColl').onclick = () => actions.onCollection();

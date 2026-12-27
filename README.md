@@ -4,7 +4,7 @@
 
 <p align="center"><b>English</b> · <a href="README.fr.md">Français</a></p>
 
-The geek's *Mille Bornes*: a card game played on a motherboard. Send exactly 1024 bytes before anyone else, while the other players throw power cuts, system crashes and excavators at your cable.
+The geek's *Mille Bornes*: a card game played on a motherboard. Send 1024 bytes before anyone else, while the other players throw power cuts, system crashes and excavators at your cable.
 
 Play alone against robots, or online with up to four players, on a computer, a tablet or a phone. No ads, no account, no tracking. The game is in French.
 
@@ -24,8 +24,8 @@ Play alone against robots, or online with up to four players, on a computer, a t
 
 - **Solo** against one to three robots, entirely in the browser. The game is saved after every move: close the page and pick it up later.
 - **Online** for two to four players, with a four-character room code. Robots fill the empty seats, and take over for anyone who drops out.
-- **On paper**: 128 cards at poker size, nine to an A4 page, with their cheat sheets.
-- **Three sets of rules**: *Stable* is plain Mille Bornes, *Bêta* adds contracts, network events, a hotline and files to collect, and *Nightly* adds 22 Hack cards.
+- **On paper**: 123 cards at poker size, nine to an A4 page, with their cheat sheets.
+- **Three sets of rules**: *Stable* is plain Mille Bornes, *Bêta* is quicker and adds contracts, network events, a hotline and files to collect, and *Nightly* adds 22 Hack cards.
 - **Robots with a temper**: three levels, and HAL 9000 does not play like Bender.
 - **Everything is drawn by the code**: cards, machines and circuit boards. There are no pictures to load, and the sounds are synthesised.
 

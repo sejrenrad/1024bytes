@@ -9,9 +9,13 @@ import { EVENTS } from './events.js';
 import { CONTRACTS, pickContracts } from './contracts.js';
 
 export const HAND_SIZE = 6;
+/** On pioche au début de son tour tant qu'on tient moins de cartes que cela : une carte gagnée en plus le reste. */
+export const HAND_LIMIT = 8;
 /** Nombre de fois où la corbeille peut être remélangée en pioche au cours d'une manche. */
 export const MAX_RESHUFFLES = 3;
 const CONTRACTS_PER_ROUND = 2;
+/** Tours pendant lesquels l'avantage « Adversaires bridés » limite les autres. */
+const PERK_TURNS = 3;
 
 export const SCORING = {
   safety: 100,
@@ -51,13 +55,16 @@ export const hasSafety = (p, type) => p.safeties.some((s) => s.type === type);
 export const total = (p) => p.dist.reduce((s, c) => s + c.v, 0);
 export const count256 = (p) => p.dist.filter((c) => faceType(c) === 'd256').length;
 
+/** Bytes qu'il reste à transférer. */
+export const left = (state, p) => goal(state) - total(p);
+
 const eventBonus = (state) => (state.activeEvent?.id === 'happyhour' ? 16 : 0);
 /** Type de carte Transfert réellement joué (un Fork copie la dernière posée), ou null. */
 export const playedType = (state, card) => (card.type === 'fork' ? state.lastTransfer : def(card).cat === 'distance' ? card.type : null);
-/** Bytes rapportés par une carte Transfert (bonus des Heures creuses compris). */
-export function transferValue(state, card) {
+/** Bytes rapportés par une carte Transfert, ou par `n` identiques : bonus compris, et jamais plus que ce qu'il reste. */
+export function transferGain(state, pIdx, card, n = 1) {
   const type = playedType(state, card);
-  return type ? CARD_TYPES[type].value + eventBonus(state) : 0;
+  return type ? Math.min((CARD_TYPES[type].value + eventBonus(state)) * n, left(state, state.players[pIdx])) : 0;
 }
 
 export function isUp(p) {
@@ -82,22 +89,24 @@ export function statusOf(p) {
 
 // ---------------------------------------------------------------- création
 
-const freshTally = () => ({ attacks: 0, hits: 0, bonds: 0, streak: 0, quick: false, hit: false });
-const freshCareer = () => ({ bytes: 0, attacks: 0, hotfix: 0, calls: 0, bonds: 0, contracts: 0 });
+const freshTally = () => ({ attacks: 0, hits: 0, bonds: 0, streak: 0, down: 0, fixes: 0, exact: false });
+const freshCareer = () => ({ bytes: 0, attacks: 0, hotfix: 0, bonds: 0, contracts: 0 });
 
 /**
  * @param {object} o
  * @param {{id:string,name:string,isBot?:boolean,difficulty?:string,avatar?:string}[]} o.players
  * @param {number} [o.targetScore] score à atteindre (0 = une seule manche)
  * @param {boolean} [o.bonding] agrégation : deux cartes Transfert identiques dans le même tour
- * @param {boolean} [o.contracts] deux contrats publics par manche
+ * @param {boolean} [o.contracts] deux contrats publics à la fois
+ * @param {boolean} [o.reconnect] reprise automatique : un ALLOW dans chaque main de départ, et réparer suffit à rouvrir la connexion
+ * @param {boolean} [o.overflow] dernier paquet : la carte qui termine peut dépasser l'objectif
  */
 export function createMatch({
   players, targetScore = 5000, target, seed,
-  payloads = true, events = true, hacker = false, hotline = true, bonding = true, contracts = true,
+  payloads = true, events = true, hacker = false, hotline = true, bonding = true, contracts = true, reconnect = true, overflow = true,
 } = {}) {
   const state = {
-    config: { targetScore, target: target || defaultTarget(players.length), payloads, events, hacker, hotline, bonding, contracts },
+    config: { targetScore, target: target || defaultTarget(players.length), payloads, events, hacker, hotline, bonding, contracts, reconnect, overflow },
     players: players.map((p) => ({
       id: p.id,
       name: p.name,
@@ -123,11 +132,13 @@ export function createMatch({
     history: [],
     pendingPerks: {},
     contracts: [],
+    filled: [],
     mustDraw: false,
     drew: false,
     captcha: null,
     rngState: seed ?? Math.floor(Math.random() * 2 ** 31),
   };
+  state.dealer = Math.floor(rng(state)() * players.length); // qui commence le match se tire au sort
   startRound(state);
   return state;
 }
@@ -150,6 +161,7 @@ export function startRound(state) {
   state.turnCount = 0;
   state.activeEvent = null;
   state.lastEvent = null;
+  state.pastEvents = [];
   state.nextEventAt = n * (3 + Math.floor(rand() * 2)); // premier événement après 3-4 tours de table
   state.discard = [];
   state.deckExhausted = false;
@@ -160,25 +172,31 @@ export function startRound(state) {
   state.lastAction = null;
   state.lastTransfer = null;
   state.captcha = null;
+  state.perks = [];
   for (const p of state.players) {
     p.hand = []; p.battle = []; p.speed = []; p.dist = []; p.safeties = [];
-    p.vpn = false; p.captcha = null; p.lastAttackedBy = null; p.file = null;
+    p.vpn = false; p.captcha = null; p.lastAttackedBy = null; p.file = null; p.called = false;
     p.tally = freshTally();
   }
-  for (let i = 0; i < HAND_SIZE; i++) {
-    for (const p of state.players) p.hand.push(state.deck.pop());
+  // Les avantages prennent leurs cartes avant la distribution : ensuite, elles seraient peut-être déjà en main.
+  const perks = state.config.payloads ? applyPerks(state) : [];
+  state.pendingPerks = {};
+  if (state.config.reconnect) for (const p of state.players) p.hand.push(takeCard(state, 'allow'));
+  while (state.players.some((p) => p.hand.length < HAND_SIZE)) {
+    for (const p of state.players) if (p.hand.length < HAND_SIZE) p.hand.push(state.deck.pop());
   }
+  for (const i of perks) state.players[i].hand.push(state.deck.pop());
   // Payloads : un fichier par joueur pour cette manche
   if (state.config.payloads) pickFiles(n, rand).forEach((f, i) => { state.players[i].file = f; });
   state.contracts = state.config.contracts
     ? pickContracts(CONTRACTS_PER_ROUND, state.config, rand).map((id) => ({ id, by: null }))
     : [];
+  state.filled = [];
   state.dealer = (state.dealer + 1) % n;
   state.current = (state.dealer + 1) % n;
   state.phase = 'play';
   log(state, { kind: 'system', text: `Manche ${state.round} : objectif ${goal(state)} bytes.` });
-  if (state.config.payloads) applyPerks(state);
-  else state.pendingPerks = {};
+  for (const p of state.perks) log(state, { kind: 'payload', by: p.by, text: `Avantage de ${FILES[p.file]?.name || 'son fichier'} pour ${state.players[p.by].name} : ${PERKS[p.perk].short}.` });
   beginTurn(state);
 }
 
@@ -191,26 +209,23 @@ function takeCard(state, type, { fromDiscard = false } = {}) {
   return null;
 }
 
-/** Effets des fichiers envoyés à la manche précédente. */
+/**
+ * Avantages des fichiers envoyés à la manche précédente. `state.perks` garde ce qui a servi, pour l'annoncer.
+ * @returns {number[]} joueurs qui reçoivent une carte de plus après la distribution
+ */
 function applyPerks(state) {
+  const extra = [];
   for (const [idx, perk] of Object.entries(state.pendingPerks || {})) {
-    const i = Number(idx);
-    const p = state.players[i];
+    const by = Number(idx);
+    const p = state.players[by];
     if (!p) continue;
-    let ok = false;
-    if (perk === 'extra' && state.deck.length) { p.hand.push(state.deck.pop()); ok = true; }
-    if (perk === 'allow') { const c = takeCard(state, 'allow'); if (c) { p.battle.push(c); ok = true; } }
-    if (perk === 'bytes32') { const c = takeCard(state, 'd32'); if (c) { p.dist.push({ ...c, v: 32 }); ok = true; } }
-    if (perk === 'throttle') {
-      state.players.forEach((o, j) => {
-        if (j === i) return;
-        const c = takeCard(state, 'throttle');
-        if (c) { o.speed.push(c); ok = true; }
-      });
-    }
-    if (ok) log(state, { kind: 'payload', by: i, text: `Effet de ${FILES[p.lastFile]?.name || 'fichier'} pour ${p.name} : ${PERKS[perk].short}.` });
+    if (perk === 'extra') extra.push(by);
+    if (perk === 'allow') p.battle.push(takeCard(state, 'allow'));
+    if (perk === 'bytes') p.dist.push({ ...takeCard(state, 'd64'), v: 64 });
+    if (perk === 'throttle') state.players.forEach((o, j) => { if (j !== by) o.speed.push({ ...takeCard(state, 'throttle'), turns: PERK_TURNS }); });
+    state.perks.push({ by, perk, file: p.lastFile });
   }
-  state.pendingPerks = {};
+  return extra;
 }
 
 function log(state, entry) {
@@ -252,6 +267,7 @@ function draw(state, p) {
 function beginTurn(state) {
   refillDeck(state);
   if (state.phase !== 'play') return;
+  if (deadEnd(state)) return endRound(state, null);
   tickEvents(state);
   // Saute les joueurs qui n'ont plus rien à jouer (pioche et main vides).
   const n = state.players.length;
@@ -260,6 +276,7 @@ function beginTurn(state) {
     if (p.hand.length || state.deck.length) {
       p.vpn = false; // le VPN protège jusqu'au début de son propre tour
       state.turnCount += 1;
+      renewContracts(state);
       openTurn(state, p);
       state.turnStartedAt = Date.now();
       if (p.captcha) startCaptcha(state, p);
@@ -270,10 +287,37 @@ function beginTurn(state) {
   endRound(state, null);
 }
 
-/** Le joueur pioche lui-même, sauf s'il a déjà 7 cartes ou plus (main trop pleine). */
+/** Le joueur pioche lui-même, sauf si sa main est pleine. */
 function openTurn(state, p) {
-  state.mustDraw = state.deck.length > 0 && p.hand.length <= HAND_SIZE;
+  state.mustDraw = state.deck.length > 0 && p.hand.length < HAND_LIMIT;
   state.drew = false;
+}
+
+/** Cette carte Transfert peut-elle encore servir à ce joueur, une fois sa connexion ouverte ? */
+function fits(state, p, card) {
+  const type = playedType(state, card);
+  return !!type && (state.config.overflow || CARD_TYPES[type].value <= left(state, p)) && (type !== 'd256' || count256(p) < MAX_256);
+}
+
+/** Plus personne ne peut avancer : aucune carte encore en jeu ne fera transférer qui que ce soit. */
+function deadEnd(state) {
+  const { overflow, reconnect } = state.config;
+  if (overflow && !state.deckExhausted) return false;
+  if (!state.deckExhausted) {
+    const cards = [...state.deck, ...(state.reshuffles < MAX_RESHUFFLES ? state.discard : []), ...state.players.flatMap((p) => p.hand)];
+    return !state.players.some((p) => cards.some((c) => fits(state, p, c)));
+  }
+  // Pioche épuisée : chacun n'a plus que sa main, bottes comprises.
+  return !state.players.some((p) => {
+    const has = (...types) => p.hand.some((c) => types.includes(c.type));
+    if (p.hand.some((c) => def(c).cat === 'safety')) return true;
+    const { code, hazard } = statusOf(p);
+    const remedy = code === 'blocked' ? FAMILIES[def(hazard).family].remedy : 'allow';
+    const calls = state.config.hotline && !p.called && code !== 'up' && !!supportCard(state, p); // le support puise aussi dans la corbeille
+    const reopens = code === 'up' || calls || (code === 'blocked' && has('ctrlz')) || (has(remedy) && (reconnect || has('allow') || hasSafety(p, 'root')));
+    const slow = isLimited(p) && !has('upgrade', 'ctrlz');
+    return reopens && p.hand.some((c) => fits(state, p, c) && (!slow || CARD_TYPES[playedType(state, c)].value <= THROTTLE_MAX));
+  });
 }
 
 // ---------------------------------------------------------------- captcha
@@ -294,9 +338,10 @@ function startCaptcha(state, p) {
   const others = kinds.filter((k) => k !== kind);
   const right = 3 + Math.floor(rand() * 2); // 3 ou 4 bonnes cases sur 9
   const tiles = shuffle(Array.from({ length: 9 }, (_, i) => (i < right ? kind : others[Math.floor(rand() * others.length)])), rand);
+  const { by } = p.captcha;
   p.captcha = null;
   state.phase = 'captcha';
-  state.captcha = { seat: state.players.indexOf(p), kind, tiles };
+  state.captcha = { seat: state.players.indexOf(p), by, kind, tiles };
   log(state, { kind: 'captcha', by: state.captcha.seat, text: `Captcha : ${p.name} doit prouver ne pas être un robot.` });
 }
 
@@ -326,39 +371,52 @@ function tickEvents(state) {
   }
   if (!state.config.events || state.turnCount < state.nextEventAt) return;
   const rand = rng(state);
-  const ids = Object.keys(EVENTS);
+  const useful = Object.keys(EVENTS).filter((k) => eventMatters(state, k));
+  const fresh = useful.filter((k) => !state.pastEvents?.includes(k)); // jamais deux fois le même tant qu'il en reste d'autres
+  const ids = fresh.length ? fresh : useful;
   const id = ids[Math.floor(rand() * ids.length)];
   state.nextEventAt = state.turnCount + n * (5 + Math.floor(rand() * 4)); // puis tous les 5 à 8 tours de table
   triggerEvent(state, id);
 }
 
+/** Un événement qui n'aurait aucun effet n'est pas tiré. */
+function eventMatters(state, id) {
+  if (EVENTS[id].draws) return state.deck.length >= state.players.length;
+  if (id === 'dns') return state.players.some((p) => battleTop(p)?.type === 'allow' && !hasSafety(p, 'root'));
+  if (id === 'gates') return state.players.some((p) => !isUp(p) || isLimited(p));
+  return true;
+}
+
 export function triggerEvent(state, id) {
   const ev = EVENTS[id];
   const n = state.players.length;
-  state.lastEvent = { id, seq: state.seq + 1 };
+  const hands = state.players.map(() => ({})); // ce que l'événement prend et donne à chacun : { lost, got } (voir viewFor)
+  state.lastEvent = { id, seq: state.seq + 1, hands };
+  (state.pastEvents ||= []).push(id);
   log(state, { kind: 'event', event: id, text: `${ev.name} : ${ev.desc}` });
   if (ev.duration) state.activeEvent = { id, until: state.turnCount + n * ev.duration };
   const rand = rng(state);
   switch (id) {
     case 'dns':
       for (const p of state.players) {
-        if (!hasSafety(p, 'root') && battleTop(p)?.type === 'allow') toDiscard(state, p.battle.pop());
+        if (!hasSafety(p, 'root') && battleTop(p)?.type === 'allow') hangUp(state, p);
       }
       break;
     case 'migration': {
-      const hands = state.players.map((p) => p.hand);
-      state.players.forEach((p, i) => { p.hand = hands[(i - 1 + n) % n]; });
+      const before = state.players.map((p) => p.hand);
+      state.players.forEach((p, i) => { p.hand = before[(i - 1 + n) % n]; });
       break;
     }
     case 'intern':
-      for (const p of state.players) {
-        if (!p.hand.length) continue;
-        toDiscard(state, p.hand.splice(Math.floor(rand() * p.hand.length), 1)[0]);
-        draw(state, p);
-      }
+      state.players.forEach((p, i) => {
+        if (!p.hand.length) return;
+        const lost = p.hand.splice(Math.floor(rand() * p.hand.length), 1)[0];
+        toDiscard(state, lost);
+        hands[i] = { lost: lost.type, got: draw(state, p)?.type };
+      });
       break;
     case 'delivery':
-      for (const p of state.players) draw(state, p);
+      state.players.forEach((p, i) => { hands[i] = { got: draw(state, p)?.type }; });
       break;
     case 'gates':
       for (const p of state.players) {
@@ -388,16 +446,17 @@ function transferBlock(state, p, type, n = 1) {
     if (isLimited(p)) return `Débit limité : ${THROTTLE_MAX} bytes maximum par tour.`;
     if (state.activeEvent?.id === 'maintenance') return `Maintenance en cours : ${THROTTLE_MAX} bytes maximum par tour.`;
   }
-  const left = goal(state) - total(p);
-  if ((value + eventBonus(state)) * n > left) return `Trop gros : il ne reste que ${left} bytes à transférer.`;
+  const rest = left(state, p);
+  if (!state.config.overflow && value * n > rest) return `Trop gros : il ne reste que ${rest} bytes à transférer.`;
   if (type === 'd256' && count256(p) + n > MAX_256) return `Déjà ${MAX_256} cartes Fibre posées dans cette manche.`;
   return null;
 }
 
-/** Autre carte identique de la main, si les deux peuvent partir ensemble (agrégation). */
+/** Autre carte identique de la main, si les deux peuvent partir ensemble (agrégation) et servent toutes les deux. */
 export function bondPartner(state, pIdx, card) {
   if (!state.config.bonding || !BONDABLE.includes(card.type)) return null;
   const p = state.players[pIdx];
+  if (transferGain(state, pIdx, card) >= left(state, p)) return null;
   const twin = p.hand.find((c) => c.type === card.type && c.id !== card.id);
   return twin && !transferBlock(state, p, card.type, 2) ? twin : null;
 }
@@ -411,6 +470,8 @@ export function playOptions(state, pIdx, card) {
   const p = state.players[pIdx];
   const d = def(card);
   const no = (reason) => ({ targets: [], reason });
+  const useless = uselessReason(state, pIdx, card);
+  if (useless) return no(useless);
 
   switch (d.cat) {
     case 'distance': {
@@ -419,7 +480,6 @@ export function playOptions(state, pIdx, card) {
     }
     case 'remedy': {
       if (card.type === 'allow') {
-        if (hasSafety(p, 'root')) return no('Accès root : vous n’avez plus besoin d’ALLOW.');
         const t = battleTop(p);
         if (!t || t.type === 'deny' || (def(t).cat === 'remedy' && t.type !== 'allow')) return { targets: [pIdx] };
         if (t.type === 'allow') return no('Votre connexion est déjà ouverte.');
@@ -432,9 +492,8 @@ export function playOptions(state, pIdx, card) {
       return battleTop(p)?.type === hazard ? { targets: [pIdx] } : no(`Ne sert que contre : ${CARD_TYPES[hazard].name}.`);
     }
     case 'hazard': {
-      const targets = opponentsOf(state, pIdx).filter((i) => canBeHitBy(state.players[i], card));
-      if (targets.length) return { targets };
-      return no(card.type === 'throttle' ? 'Aucun adversaire à ralentir.' : 'Aucun adversaire connecté à attaquer.');
+      const targets = openTargets(state, pIdx, card);
+      return targets.length ? { targets } : no(NOBODY);
     }
     case 'safety':
       return { targets: [pIdx] };
@@ -444,12 +503,46 @@ export function playOptions(state, pIdx, card) {
   return no('Carte inconnue.');
 }
 
+/** La raison précise, joueur par joueur, s'affiche sur les lignes (voir missReason). */
+const NOBODY = 'Personne n’est à portée pour l’instant.';
+
 const opponentsOf = (state, pIdx) => state.players.map((_, i) => i).filter((i) => i !== pIdx);
+const openTargets = (state, pIdx, card) => opponentsOf(state, pIdx).filter((i) => !missReason(state.players[i], card));
+
+/** Pourquoi `card` ne peut pas toucher `o` : quelques mots, affichés sur sa ligne (null si elle porte). */
+function missReason(o, card) {
+  const d = def(card);
+  const safety = card.type === 'ddos' ? 'root' : FAMILIES[d.family]?.safety;
+  if (safety && hasSafety(o, safety)) return `Immunisé : ${CARD_TYPES[safety].name}`;
+  if (o.vpn) return 'Sous VPN';
+  switch (card.type) {
+    case 'throttle': return isLimited(o) ? 'Déjà bridé' : null;
+    case 'phishing': return o.hand.length ? null : 'Main vide';
+    case 'captcha': return o.captcha ? 'Captcha déjà envoyé' : null;
+    case 'loss': return !o.dist.length ? 'Rien à perdre' : faceType(top(o.dist)) === 'd256' ? 'Fibre : intouchable' : null;
+    case 'ddos': return battleTop(o)?.type === 'allow' ? null : 'Pas connecté';
+  }
+  if (isUp(o)) return null;
+  return statusOf(o).code === 'blocked' ? 'Déjà bloqué' : 'Pas connecté';
+}
+
+/** Une botte posée rend certaines cartes inutiles jusqu'à la fin de la manche : dire laquelle (null sinon). */
+function uselessReason(state, pIdx, card) {
+  const d = def(card);
+  if (d.cat !== 'remedy' && d.cat !== 'hazard') return null;
+  const { hazard, safety } = FAMILIES[d.family];
+  const name = CARD_TYPES[safety].name;
+  if (d.cat === 'remedy') {
+    if (!hasSafety(state.players[pIdx], safety)) return null;
+    return `Inutile : votre ${name} ${card.type === 'allow' ? 'remplace ALLOW' : `arrête ${CARD_TYPES[hazard].name}`}.`;
+  }
+  const [foe, ...others] = opponentsOf(state, pIdx).map((i) => state.players[i]);
+  return !others.length && hasSafety(foe, safety) ? `Inutile : ${foe.name} a posé ${name}.` : null;
+}
 
 function hackOptions(state, pIdx, card, no) {
   const p = state.players[pIdx];
-  const opponents = opponentsOf(state, pIdx);
-  const pickable = (test) => opponents.filter((i) => !state.players[i].vpn && test(state.players[i]));
+  const open = openTargets(state, pIdx, card);
   switch (card.type) {
     case 'ctrlz':
       return def(battleTop(p) || { type: 'allow' }).cat === 'hazard' || isLimited(p) ? { targets: [pIdx] } : no('Aucune attaque à annuler.');
@@ -459,20 +552,12 @@ function hackOptions(state, pIdx, card, no) {
       return p.vpn ? no('VPN déjà actif.') : { targets: [pIdx] };
     case 'update':
       return { targets: [pIdx] };
-    case 'phishing': {
-      const t = pickable((o) => o.hand.length);
-      return t.length ? { targets: t } : no('Personne à hameçonner.');
-    }
-    case 'ddos':
-      return opponents.some((i) => ddosVulnerable(state.players[i])) ? { targets: [pIdx] } : no('Aucun adversaire connecté à saturer.');
-    case 'captcha': {
-      const t = pickable((o) => !o.captcha);
-      return t.length ? { targets: t } : no('Personne à qui envoyer un Captcha.');
-    }
-    case 'loss': {
-      const t = pickable((o) => o.dist.length && faceType(top(o.dist)) !== 'd256');
-      return t.length ? { targets: t } : no('Aucun adversaire n’a de paquet à perdre.');
-    }
+    case 'phishing':
+    case 'captcha':
+    case 'loss':
+      return open.length ? { targets: open } : no(NOBODY);
+    case 'ddos': // il se joue sans viser : tous ceux qui sont à portée sont touchés
+      return open.length ? { targets: [pIdx] } : no(NOBODY);
     case 'fork': {
       if (!state.lastTransfer) return no('Aucune carte Transfert à copier pour l’instant.');
       const why = transferBlock(state, p, state.lastTransfer);
@@ -480,14 +565,6 @@ function hackOptions(state, pIdx, card, no) {
     }
   }
   return no('Carte inconnue.');
-}
-
-const ddosVulnerable = (o) => !o.vpn && !hasSafety(o, 'root') && battleTop(o)?.type === 'allow';
-
-/** L'attaque `card` peut-elle toucher `o` ? */
-function canBeHitBy(o, card) {
-  if (o.vpn || hasSafety(o, FAMILIES[def(card).family].safety)) return false;
-  return card.type === 'throttle' ? !isLimited(o) : isUp(o);
 }
 
 /** Peut-on garder sa main et passer ? Oui si l'on vient de piocher et qu'on n'a pas plus de 6 cartes. */
@@ -567,8 +644,11 @@ function perform(state, pIdx, action) {
     case 'remedy': {
       take(card);
       const pile = card.type === 'upgrade' ? p.speed : p.battle;
-      if (p.tally.hit && def(top(pile) || { type: 'allow' }).cat === 'hazard') p.tally.quick = true;
-      pile.push(card);
+      const repairs = def(top(pile) || card).cat === 'hazard';
+      if (repairs) p.tally.fixes += 1;
+      // Reprise automatique : la réparation emporte l'attaque, et l'ALLOW posé dessous reprend du service.
+      if (repairs && state.config.reconnect && pile === p.battle && card.type !== 'allow') toDiscard(state, pile.pop(), card);
+      else pile.push(card);
       state.lastAction = { type: 'play', by: pIdx, target, card };
       log(state, { kind: 'remedy', by: pIdx, card: card.type, text: `${p.name} joue ${def(card).name}.` });
       endOfTurn(state, pIdx);
@@ -596,10 +676,16 @@ function perform(state, pIdx, action) {
 function postTransfer(state, pIdx, card, pair) {
   const p = state.players[pIdx];
   const type = playedType(state, card);
-  const gain = transferValue(state, card);
   const cards = pair ? [card, pair] : [card];
-  for (const c of cards) p.dist.push({ id: c.id, type: c.type, v: gain, ...(c.type === 'fork' ? { as: type } : {}) });
-  const sum = gain * cards.length;
+  const rest = left(state, p);
+  const sum = transferGain(state, pIdx, card, cards.length);
+  if (CARD_TYPES[type].value * cards.length === rest) p.tally.exact = true;
+  let todo = sum;
+  for (const c of cards) {
+    const v = Math.min(CARD_TYPES[type].value + eventBonus(state), todo);
+    todo -= v;
+    p.dist.push({ id: c.id, type: c.type, v, ...(c.type === 'fork' ? { as: type } : {}) });
+  }
   p.tally.streak += 1;
   p.career.bytes += sum;
   if (pair) { p.tally.bonds += 1; p.career.bonds += 1; }
@@ -645,18 +731,21 @@ function postHazard(state, pIdx, target, card) {
     return { ok: true };
   }
 
-  // Proxy : retour à l'envoyeur.
+  // Proxy : l'attaque est arrêtée, et retourne à l'envoyeur si elle peut le toucher.
   const proxy = victim.hand.find((c) => c.type === 'proxy');
-  if (proxy && canBeHitBy(p, card)) {
+  if (proxy) {
     victim.hand.splice(victim.hand.indexOf(proxy), 1);
     toDiscard(state, proxy);
-    hit(p, card, target);
-    state.lastAction = { type: 'play', by: pIdx, target, card, proxied: true };
+    const bounced = !missReason(p, card);
+    if (bounced) hit(p, card, target);
+    else toDiscard(state, card);
+    state.lastAction = { type: 'play', by: pIdx, target, card, proxied: true, bounced };
     log(state, { kind: 'hazard', by: pIdx, target, card: card.type, text: `${p.name} lance ${d.name} sur ${victim.name}…` });
-    log(state, { kind: 'coupfourre', by: target, card: 'proxy', text: `PROXY ! ${victim.name} renvoie ${d.name} à l’expéditeur : ${p.name} est touché.` });
+    log(state, { kind: 'coupfourre', by: target, card: 'proxy', text: bounced
+      ? `PROXY ! ${victim.name} renvoie ${d.name} à l’expéditeur : ${p.name} est touché.`
+      : `PROXY ! ${victim.name} arrête ${d.name}.` });
     draw(state, victim);
     endOfTurn(state, pIdx);
-    p.tally.hit = true; // l'attaque renvoyée compte pour son prochain tour
     return { ok: true };
   }
 
@@ -672,82 +761,79 @@ function postHazard(state, pIdx, target, card) {
 function hit(victim, card, byIdx) {
   (card.type === 'throttle' ? victim.speed : victim.battle).push(card);
   victim.lastAttackedBy = byIdx;
-  victim.tally.hit = true;
 }
+
+/** Coupe une connexion ouverte. Toute la pile part : une vieille attaque réparée ne doit pas réapparaître dessous. */
+const hangUp = (state, p) => toDiscard(state, ...p.battle.splice(0));
 
 // ---------------------------------------------------------------- hotline
 
-/** Réglages de la Hotline (probabilités). */
-export const HOTLINE = {
-  answer: 0.4,     // quelqu'un décroche
-  competent: 0.6,  // …et donne la bonne carte (corbeille d'abord, sinon en stock)
-  stock: true,     // le support compétent peut aller chercher la carte dans la pioche
-};
-
 export const HOTLINE_LINES = {
-  none: [
-    'Tous nos conseillers sont actuellement occupés. Votre appel est important pour nous.',
-    'Musique d’attente : les Quatre Saisons de Vivaldi, en boucle, depuis 1998.',
-    'Le support est fermé : il est 12 h 02.',
-    'Tapez 1 pour… bip. Tuuut. Tuuut.',
-    'Votre temps d’attente est estimé à : oui.',
-  ],
   good: [
     'Ticket résolu ! Voici exactement ce qu’il vous faut.',
     'Un technicien compétent ! Espèce rare, observée en direct.',
     'Le niveau 3 a répondu en personne. Respect.',
+    'Temps d’attente estimé : oui. Mais voici la bonne carte.',
   ],
   bad: [
     'Avez-vous essayé de redémarrer ? Tenez, prenez ça.',
     'Ticket fermé : « fonctionne chez nous ».',
     'Le stagiaire vous envoie… ceci. Bon courage.',
     'Réinstallez Windows. Ah, et voilà une carte.',
+    'Quarante minutes de Vivaldi, et c’était le mauvais service.',
   ],
 };
 
-/** Carte qui débloquerait le joueur (dans l'ordre de préférence). */
-function neededTypes(p) {
+/** Carte que le support enverrait : la parade exacte si elle est dans la corbeille ou la pioche, sinon un Ctrl+Z, sinon rien. */
+function supportCard(state, p) {
   const t = battleTop(p);
-  if (t && def(t).cat === 'hazard') return [FAMILIES[def(t).family].remedy, 'ctrlz'];
-  if (!isUp(p)) return ['allow'];
-  if (isLimited(p)) return ['upgrade', 'ctrlz'];
-  return [];
+  const needed = t && def(t).cat === 'hazard' ? [FAMILIES[def(t).family].remedy, 'ctrlz'] : ['allow'];
+  for (const type of needed) {
+    for (const pile of [state.discard, state.deck]) {
+      const i = pile.findIndex((c) => c.type === type);
+      if (i >= 0) return { pile, i, type };
+    }
+  }
+  return null;
 }
 
-/** Peut-on appeler la hotline ? (seulement quand on ne peut pas transférer) */
+/** Une carte de la main répare-t-elle la connexion tout de suite ? */
+function holdsRepair(p) {
+  const t = battleTop(p);
+  const f = t && def(t).cat === 'hazard' ? FAMILIES[def(t).family] : null;
+  const repairs = f ? [f.remedy, f.safety, 'ctrlz'] : ['allow', 'root'];
+  return p.hand.some((c) => repairs.includes(c.type));
+}
+
+/** Peut-on appeler la hotline ? Une fois par manche, connexion coupée, et seulement si rien en main ne la répare. */
 export function canCallHotline(state, pIdx) {
   const p = state.players[pIdx];
   if (!state.config.hotline || state.phase !== 'play' || state.current !== pIdx || state.mustDraw) return false;
-  if (isUp(p)) return false;
+  if (p.called || isUp(p) || holdsRepair(p)) return false;
   return p.hand.some((c) => def(c).cat !== 'safety');
 }
 
 function callHotline(state, pIdx) {
-  if (!canCallHotline(state, pIdx)) return { ok: false, error: 'La Hotline ne sert que lorsque votre connexion est coupée.' };
+  if (!canCallHotline(state, pIdx)) return { ok: false, error: 'La hotline répond une fois par manche, quand votre connexion est coupée et que vous n’avez rien pour la réparer.' };
   const p = state.players[pIdx];
   const r = rng(state);
   const pickLine = (k) => HOTLINE_LINES[k][Math.floor(r() * HOTLINE_LINES[k].length)];
-  const candidates = p.hand.map((c, i) => i).filter((i) => def(p.hand[i]).cat !== 'safety');
-  const lost = p.hand.splice(candidates[Math.floor(r() * candidates.length)], 1)[0];
-  let outcome = 'none';
-  let got = null;
-  if (r() < HOTLINE.answer && (state.discard.length || state.deck.length)) {
-    const needed = neededTypes(p);
-    const competent = r() < HOTLINE.competent;
-    // Support compétent : il cherche d'abord dans la corbeille, puis « en stock » (la pioche).
-    let gi = competent ? state.discard.findIndex((c) => needed.includes(c.type)) : -1;
-    if (gi >= 0) got = state.discard.splice(gi, 1)[0];
-    else if (competent && HOTLINE.stock && (gi = state.deck.findIndex((c) => needed.includes(c.type))) >= 0) got = state.deck.splice(gi, 1)[0];
-    else if (state.discard.length) got = state.discard.splice(Math.floor(r() * state.discard.length), 1)[0];
-    else got = state.deck.pop();
-    p.hand.push(got);
-    outcome = needed.includes(got.type) ? 'good' : 'bad';
-  }
+  // Le hasard épargne les bottes et, s'il y a autre chose à laisser, les cartes qui termineraient le transfert.
+  const spare = p.hand.filter((c) => def(c).cat !== 'safety');
+  const others = spare.filter((c) => !fits(state, p, c) || transferGain(state, pIdx, c) < left(state, p));
+  const pool = others.length ? others : spare;
+  const lost = pool[Math.floor(r() * pool.length)];
+  p.hand.splice(p.hand.indexOf(lost), 1);
+  const found = supportCard(state, p);
+  if (found) p.hand.push(found.pile.splice(found.i, 1)[0]);
+  else draw(state, p); // il n'en reste aucune : la première venue
+  const outcome = found ? 'good' : 'bad';
   toDiscard(state, lost);
-  p.career.calls += 1;
+  p.called = true;
   const line = pickLine(outcome);
-  state.lastAction = { type: 'hotline', by: pIdx, card: lost, outcome, line };
-  log(state, { kind: 'hotline', by: pIdx, text: `${p.name} appelle la Hotline et y laisse ${def(lost).name}. « ${line} »` });
+  // Le support envoie toujours la bonne carte : tout le monde sait laquelle. Une carte tirée au sort reste cachée.
+  state.lastAction = { type: 'hotline', by: pIdx, card: lost, got: found?.type ?? null, outcome, line };
+  log(state, { kind: 'hotline', by: pIdx, text: `${p.name} appelle la Hotline, y laisse ${def(lost).name} et reçoit ${found ? def(found.type).name : 'une carte au hasard'}. «\u00a0${line}\u00a0»` });
   endOfTurn(state, pIdx);
   return { ok: true };
 }
@@ -760,11 +846,17 @@ function playHack(state, pIdx, card, target) {
   const say = (text, extra = {}) => log(state, { kind: 'hack', by: pIdx, card: card.type, text, ...extra });
   toDiscard(state, card);
   state.lastAction = { type: 'play', by: pIdx, target, card };
+  if (AIMED.includes(card.type)) { // rien ne les arrête : lancée, une attaque Hack est réussie
+    p.tally.attacks += 1;
+    p.tally.hits += 1;
+    p.career.attacks += 1;
+  }
   switch (card.type) {
     case 'ctrlz': {
       const undone = def(battleTop(p) || { type: 'allow' }).cat === 'hazard' ? p.battle.pop() : p.speed.pop();
       toDiscard(state, undone);
-      if (p.tally.hit) p.tally.quick = true;
+      p.tally.fixes += 1;
+      state.lastAction.undone = undone.type;
       say(`${p.name} fait Ctrl+Z : ${def(undone).name} est annulé.`);
       break;
     }
@@ -782,16 +874,15 @@ function playHack(state, pIdx, card, target) {
     case 'phishing': {
       const stolen = victim.hand.splice(Math.floor(rng(state)() * victim.hand.length), 1)[0];
       p.hand.push(stolen);
-      state.lastAction.stolen = true;
+      state.lastAction.stolen = stolen.type; // montré aux deux joueurs concernés seulement (voir viewFor)
       say(`${p.name} hameçonne ${victim.name} et lui vole une carte.`, { target });
       break;
     }
     case 'ddos': {
-      let n = 0;
-      state.players.forEach((o, i) => {
-        if (i !== pIdx && ddosVulnerable(o)) { toDiscard(state, o.battle.pop()); n += 1; }
-      });
-      say(`${p.name} lance un DDoS : ${plural(n, 'connexion')} à terre.`);
+      const hits = openTargets(state, pIdx, card);
+      for (const i of hits) hangUp(state, state.players[i]);
+      state.lastAction.hits = hits;
+      say(`${p.name} lance un DDoS : ${plural(hits.length, 'connexion')} à terre.`);
       break;
     }
     case 'captcha':
@@ -814,22 +905,26 @@ function applySafety(state, p, card, coupFourre) {
   p.safeties.push({ ...card, cf: coupFourre });
   for (const fam of def(card).families) {
     const hazard = FAMILIES[fam].hazard;
-    if (fam === 'speed') {
-      if (speedTop(p)?.type === 'throttle') toDiscard(state, p.speed.pop());
-    } else if (battleTop(p)?.type === hazard) {
-      // Le danger est neutralisé : la pile de bataille est vidée.
-      // Sans Accès root, il faudra de nouveau un ALLOW.
-      toDiscard(state, ...p.battle.splice(0));
-    }
+    const pile = fam === 'speed' ? p.speed : p.battle;
+    if (top(pile)?.type !== hazard) continue;
+    toDiscard(state, pile.pop()); // l'attaque en cours est annulée ; l'ALLOW posé dessous reste
+    p.tally.fixes += 1;
   }
 }
 
 /** Fin du tour de `pIdx` : contrats, compteurs, puis joueur suivant. */
 function endOfTurn(state, pIdx, transferred = false) {
-  const { tally } = state.players[pIdx];
+  const p = state.players[pIdx];
+  const { tally } = p;
   if (!transferred) tally.streak = 0;
+  tally.down = isUp(p) ? 0 : (tally.down || 0) + 1;
+  // Le Throttle d'un avantage tombe tout seul.
+  const cap = speedTop(p);
+  if (cap?.turns && --cap.turns === 0) {
+    toDiscard(state, p.speed.pop());
+    log(state, { kind: 'payload', by: pIdx, text: `${p.name} n’est plus bridé.` });
+  }
   checkContracts(state);
-  tally.hit = false;
   state.current = (state.current + 1) % state.players.length;
   beginTurn(state);
 }
@@ -847,7 +942,8 @@ export function contractProgress(state, p, id) {
     case 'dialup': return [Math.min(count('d16'), 3), 3, true];
     case 'fiber': return [Math.min(count256(p), 1), 1, true];
     case 'bond': return [Math.min(p.tally.bonds, 2), 2, true];
-    case 'quickfix': return [p.tally.quick ? 1 : 0, 1, true];
+    case 'fixes': return [Math.min(p.tally.fixes, 2), 2, true];
+    case 'exact': return [p.tally.exact ? 1 : 0, 1, true];
     case 'belts': return [Math.min(p.safeties.length, 2), 2, true];
     case 'flow': return [Math.min(p.tally.streak, 3), 3, true];
     case 'chaos': return [Math.min(p.tally.hits, 3), 3, true];
@@ -864,6 +960,8 @@ function checkContracts(state) {
       const [done, need, possible] = contractProgress(state, state.players[i], c.id);
       if (!possible || done < need) continue;
       c.by = i;
+      c.until = state.turnCount + n;
+      state.filled.push({ id: c.id, by: i });
       state.players[i].career.contracts += 1;
       log(state, { kind: 'contract', by: i, contract: c.id, text: `${state.players[i].name} remplit le contrat « ${CONTRACTS[c.id].name} » (+${CONTRACTS[c.id].pts} pts).` });
       break;
@@ -871,30 +969,60 @@ function checkContracts(state) {
   }
 }
 
+/** Un contrat rempli reste affiché un tour de table, puis un autre le remplace. Celui que plus personne ne peut remplir part aussitôt. */
+function renewContracts(state) {
+  const progress = (id) => state.players.map((p) => contractProgress(state, p, id));
+  const hopeful = (all) => all.some(([, , possible]) => possible);
+  const open = (id) => { const all = progress(id); return hopeful(all) && all.every(([done, need, possible]) => !possible || done < need); };
+  state.contracts.forEach((c, k) => {
+    if (c.by == null ? hopeful(progress(c.id)) : state.turnCount < c.until) return;
+    const [id] = pickContracts(1, state.config, rng(state), { taken: [...state.filled, ...state.contracts].map((o) => o.id), open });
+    if (!id) return;
+    state.contracts[k] = { id, by: null };
+    if (c.by == null) log(state, { kind: 'contract', text: `Plus personne ne peut remplir le contrat « ${CONTRACTS[c.id].name} » : un autre le remplace.` });
+    log(state, { kind: 'contract', contract: id, text: `Nouveau contrat : « ${CONTRACTS[id].name} » (+${CONTRACTS[id].pts} pts). ${CONTRACTS[id].desc}` });
+  });
+}
+
 // ---------------------------------------------------------------- fin de manche
+
+/** Lignes de points du joueur `i` si la manche s'arrêtait là, avec ou sans victoire. */
+function scoreLines(state, i, won) {
+  const p = state.players[i];
+  const lines = [];
+  const add = (key, label, pts) => lines.push({ key, label, pts });
+  const dist = total(p);
+  if (dist) add('dist', 'Bytes transférés', dist);
+  const ns = p.safeties.length;
+  if (ns) add('safety', ns > 1 ? `Bottes posées (${ns})` : 'Botte posée', ns * SCORING.safety);
+  if (ns === 4) add('all', 'Les quatre bottes', SCORING.allSafeties);
+  const ncf = p.safeties.filter((s) => s.cf).length;
+  if (ncf) add('hotfix', ncf > 1 ? `Hotfix (${ncf})` : 'Hotfix', ncf * SCORING.coupFourre);
+  for (const c of state.filled) if (c.by === i) add(`contract:${c.id}`, `Contrat : ${CONTRACTS[c.id].name}`, CONTRACTS[c.id].pts);
+  if (won) {
+    add('trip', 'Transfert terminé', SCORING.tripCompleted);
+    if (state.deckExhausted) add('delayed', 'Action retardée (pioche épuisée)', SCORING.delayedAction);
+    if (count256(p) === 0) add('nofiber', 'Sans fibre', SCORING.safeTrip);
+    if (state.players.every((o, j) => j === i || total(o) === 0)) add('shutout', 'Capot (adversaires à 0)', SCORING.shutout);
+    if (state.extended) add('extension', 'Overclocking réussi', SCORING.extension);
+  }
+  return lines;
+}
+const sumOf = (lines) => lines.reduce((a, l) => a + l.pts, 0);
+
+/** Ce que rapporte la manche au joueur qui choisit : encaisser, relancer et finir, relancer et ne pas finir le premier. */
+function extensionStakes(state) {
+  const i = state.current;
+  const stop = sumOf(scoreLines(state, i, true));
+  return { stop, win: stop + (TARGET - goal(state)) + SCORING.extension, lose: sumOf(scoreLines(state, i, false)) };
+}
 
 function endRound(state, winnerIdx) {
   if (state.phase !== 'play') return;
   const rows = state.players.map((p, i) => {
-    const lines = [];
-    const add = (key, label, pts) => lines.push({ key, label, pts });
-    const dist = total(p);
-    if (dist) add('dist', 'Bytes transférés', dist);
-    const ns = p.safeties.length;
-    if (ns) add('safety', ns > 1 ? `Bottes posées (${ns})` : 'Botte posée', ns * SCORING.safety);
-    if (ns === 4) add('all', 'Les quatre bottes', SCORING.allSafeties);
-    const ncf = p.safeties.filter((s) => s.cf).length;
-    if (ncf) add('hotfix', ncf > 1 ? `Hotfix (${ncf})` : 'Hotfix', ncf * SCORING.coupFourre);
-    for (const c of state.contracts) if (c.by === i) add(`contract:${c.id}`, `Contrat : ${CONTRACTS[c.id].name}`, CONTRACTS[c.id].pts);
-    if (i === winnerIdx) {
-      add('trip', 'Transfert terminé', SCORING.tripCompleted);
-      if (state.deckExhausted) add('delayed', 'Action retardée (pioche épuisée)', SCORING.delayedAction);
-      if (count256(p) === 0) add('nofiber', 'Sans fibre', SCORING.safeTrip);
-      if (state.players.every((o, j) => j === i || total(o) === 0)) add('shutout', 'Capot (adversaires à 0)', SCORING.shutout);
-      if (state.extended) add('extension', 'Overclocking réussi', SCORING.extension);
-    }
-    const sum = lines.reduce((s, l) => s + l.pts, 0);
-    return { id: p.id, name: p.name, lines, sum, before: p.score, after: p.score + sum, dist };
+    const lines = scoreLines(state, i, i === winnerIdx);
+    const sum = sumOf(lines);
+    return { id: p.id, name: p.name, lines, sum, before: p.score, after: p.score + sum, dist: total(p) };
   });
   rows.forEach((r, i) => { state.players[i].score = r.after; });
   state.mustDraw = false;
@@ -918,7 +1046,7 @@ function endRound(state, winnerIdx) {
     kind: 'system',
     text: winnerIdx != null
       ? `${state.players[winnerIdx].name} a terminé son transfert : ${goal(state)} bytes envoyés.`
-      : 'Plus aucune carte à jouer : la manche s’arrête là.',
+      : 'Plus personne ne peut avancer : la manche s’arrête là.',
   });
 }
 
@@ -971,9 +1099,21 @@ export function publicPlayer(state, p, i) {
     captcha: !!p.captcha,
     up: isUp(p),
     limited: isLimited(p),
+    limitedFor: isLimited(p) ? speedTop(p).turns ?? null : null, // tours restants d'un Throttle qui tombe seul
     status: statusOf(p),
   };
 }
+
+/** Le nom de la carte volée par Phishing ne se montre qu'au voleur et à sa victime. */
+function seenAction(la, pIdx) {
+  if (!la?.stolen || la.by === pIdx || la.target === pIdx) return la;
+  return { ...la, stolen: true };
+}
+
+/** Cartes qui visent les adversaires. */
+const AIMED = Object.keys(CARD_TYPES).filter((t) => CARD_TYPES[t].cat === 'hazard' || ['phishing', 'captcha', 'loss', 'ddos'].includes(t));
+/** Adversaires à l'abri d'une carte : { siège: raison }. */
+const misses = (state, pIdx, card) => Object.fromEntries(opponentsOf(state, pIdx).map((i) => [i, missReason(state.players[i], card)]).filter(([, why]) => why));
 
 /** Vue d'un joueur : tout ce qui est public + sa main (avec les coups possibles). */
 export function viewFor(state, pIdx) {
@@ -995,10 +1135,15 @@ export function viewFor(state, pIdx) {
     mustDraw: state.phase === 'play' && state.mustDraw,
     canPass: canPass(state, pIdx),
     canHotline: canCallHotline(state, pIdx),
-    captcha: cap ? { seat: cap.seat, kind: cap.kind, ...(cap.seat === pIdx ? { tiles: cap.tiles } : {}) } : null,
+    supportCard: canCallHotline(state, pIdx) ? supportCard(state, me)?.type ?? null : null,
+    captcha: cap ? { seat: cap.seat, by: cap.by, kind: cap.kind, ...(cap.seat === pIdx ? { tiles: cap.tiles } : {}) } : null,
+    stakes: state.phase === 'extension' ? extensionStakes(state) : null,
+    perks: state.perks || [],
+    filled: state.filled || [],
+    deckExhausted: !!state.deckExhausted,
     contracts: state.contracts.map((c) => ({ ...c, progress: state.players.map((p) => contractProgress(state, p, c.id)) })),
     activeEvent: state.activeEvent && { ...state.activeEvent, left: state.activeEvent.until - state.turnCount },
-    lastEvent: state.lastEvent,
+    lastEvent: state.lastEvent && { id: state.lastEvent.id, seq: state.lastEvent.seq, ...state.lastEvent.hands?.[pIdx] },
     lastTransfer: state.lastTransfer,
     discardTop: top(state.discard)?.type ?? null,
     discardCount: state.discard.length,
@@ -1006,19 +1151,23 @@ export function viewFor(state, pIdx) {
     hand: me
       ? me.hand.map((c) => {
           const o = playOptions(state, pIdx, c);
-          const gain = transferValue(state, c);
+          const gain = transferGain(state, pIdx, c);
+          const pair = myTurn && o.targets.length ? bondPartner(state, pIdx, c) : null;
           return {
             id: c.id,
             type: c.type,
             targets: myTurn ? o.targets : [],
             reason: o.targets.length ? null : o.reason,
+            ...(uselessReason(state, pIdx, c) ? { useless: true } : {}),
+            ...(myTurn && AIMED.includes(c.type) ? { misses: misses(state, pIdx, c) } : {}),
+            ...(myTurn && c.type === 'ddos' ? { hits: openTargets(state, pIdx, c) } : {}),
             ...(gain ? { gain } : {}),
-            ...(myTurn && o.targets.length ? { pair: bondPartner(state, pIdx, c)?.id ?? null } : {}),
+            ...(pair ? { pair: pair.id, pairGain: transferGain(state, pIdx, c, 2) } : {}),
           };
         })
       : [],
     log: state.log.slice(-40),
-    lastAction: state.lastAction,
+    lastAction: seenAction(state.lastAction, pIdx),
     roundResult: state.roundResult,
     history: state.history,
   };

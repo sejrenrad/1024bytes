@@ -1,12 +1,12 @@
 {
   "name": "1024-bytes",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "The geek's Mille Bornes: a card game for 1 to 4 players, solo against robots or online.",
   "type": "module",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "test": "node --test test/rules.test.js test/online.test.js test/simulate.test.js"
+    "test": "node --test test/rules.test.js test/host.test.js test/online.test.js test/simulate.test.js"
   },
   "engines": { "node": ">=18" },
   "dependencies": {

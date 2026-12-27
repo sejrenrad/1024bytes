@@ -37,6 +37,7 @@
       </div>
 
       <nav class="keys" aria-label="Menu principal">
+        <button class="menu-key menu-key-go" id="btnRoom" hidden></button>
         <button class="menu-key menu-key-go" id="btnResume" hidden></button>
         <button class="menu-key menu-key-go" id="btnSolo"></button>
         <div class="online-only">
@@ -72,10 +73,9 @@
     <button class="match" id="matchInfo" title="Voir les scores"></button>
     <div class="top-actions">
       <span class="net" id="netStatus" role="status" hidden></span>
-      <button class="tool" id="btnCheat" aria-label="Aide-mémoire" title="Aide-mémoire (H)"></button>
+      <button class="tool tool-rules" id="btnHelp" title="Règles et cartes (H)"></button>
       <button class="tool" id="btnLog" aria-label="Journal système" title="Journal système (J)"></button>
       <button class="tool" id="btnEmote" aria-label="Réagir" title="Réagir" aria-expanded="false"></button>
-      <button class="tool" id="btnHelp" aria-label="Règles" title="Règles"></button>
       <button class="tool" id="btnSound" aria-label="Son" title="Son"></button>
       <button class="tool" id="btnQuit" aria-label="Quitter la partie" title="Quitter la partie"></button>
     </div>
@@ -99,10 +99,10 @@
     </div>
     <button class="sort" id="btnSort" aria-label="Trier la main" title="Trier la main (T)"></button>
     <div class="hand" id="hand" role="listbox" aria-label="Votre main"></div>
-    <div class="dash" id="dash"></div>
+    <div class="dash" id="dash" tabindex="-1"></div>
   </div>
 
-  <aside class="drawer" id="drawer" hidden></aside>
+  <aside class="drawer" id="drawer" aria-label="Journal système" hidden></aside>
   <p class="sr-only" id="announcer" aria-live="polite"></p>
 </section>
 

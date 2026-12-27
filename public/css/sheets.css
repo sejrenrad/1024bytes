@@ -6,7 +6,7 @@
 .setup-top { position: relative; display: flex; align-items: center; gap: 18px; height: calc(84px + var(--safe-t)); padding: var(--safe-t) calc(var(--in) + var(--safe-r)) 0 calc(var(--in) + var(--safe-l)); --focus: #ffd35c; }
 .setup-top > :not(.board) { position: relative; }
 .setup-top .board i { -webkit-mask-size: 1600px 900px; mask-size: 1600px 900px; }
-.setup-top h1 { color: #fff; font-size: 32px; font-weight: 900; letter-spacing: -.02em; }
+.setup-top h1 { flex: 1; color: #fff; font-size: 32px; font-weight: 900; letter-spacing: -.02em; }
 .setup-main { overflow-y: auto; }
 @media (min-width: 1240px) { .setup-main { scrollbar-gutter: stable both-edges; } } /* la barre de défilement ne décale pas les colonnes */
 .setup-cols { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); gap: clamp(28px, 5vw, 76px); padding: 30px calc(var(--in) + var(--safe-r)) 44px calc(var(--in) + var(--safe-l)); }
@@ -61,6 +61,8 @@
 .fine summary .ico:last-child, .last-listing summary .ico { transition: transform .2s var(--ease); }
 .fine[open] summary .ico:last-child, .last-listing[open] summary .ico { transform: rotate(180deg); }
 .fine-body { padding: 4px 18px 18px; border-radius: 10px; background: #fff; box-shadow: 0 1px 2px rgb(8 12 16 / .16); }
+.release { margin-top: 18px; font-size: 14px; color: var(--ink-2); }
+.release:empty { display: none; }
 .field { padding-top: 16px; border-top: 1px solid var(--rule); margin-top: 8px; }
 .field > span { display: block; font-weight: 700; margin-bottom: 8px; }
 .field > small { display: block; margin-top: 8px; font-size: 14px; color: var(--ink-2); }
@@ -68,6 +70,7 @@
 .setup-foot { display: flex; align-items: center; justify-content: flex-end; gap: 26px; padding: 14px calc(var(--in) + var(--safe-r)) calc(14px + var(--safe-b)) calc(var(--in) + var(--safe-l)); background: var(--night); color: #fff; --focus: #ffd35c; }
 .setup-foot p { font-weight: 600; }
 .setup-foot .waiting { margin: 0; color: var(--orange-light); }
+.setup-foot .lost { padding: 6px 14px; border-radius: 6px; background: var(--red); color: #fff; font-weight: 700; }
 
 /* Le code du salon est une étiquette d'inventaire, avec son code-barres. */
 .room-code { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: stretch; gap: 14px; }
@@ -118,7 +121,10 @@
 .sheet .lead { text-wrap: pretty; font-size: 17px; color: var(--ink-2); max-width: 62ch; }
 .sheet .lead ~ .lead { margin-top: 14px; }
 /* La barre d'actions reste en vue quand le contenu défile. */
+.sheet #toasts { top: calc(10px + var(--safe-t)); bottom: auto; } /* en bas, les messages cacheraient les boutons */
 .sheet-actions { position: sticky; z-index: 2; bottom: 0; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 12px; margin: 12px calc(-1 * var(--in)) -26px; padding: 14px var(--in) 22px; background: linear-gradient(#f6f7f400, var(--panel) 12px); }
+/* Temps qui reste pour répondre (en ligne). */
+.time-bar { position: absolute; z-index: 3; left: 0; right: 0; top: 0; height: 5px; background: var(--bar); transform-origin: 0 50%; animation: timer var(--total) linear var(--spent) both; }
 .sheet-x { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 9px; color: inherit; }
 @media (hover: hover) { .sheet-x:hover { background: var(--red); color: #fff; } }
 .drawer .sheet-x { position: absolute; }
@@ -135,6 +141,8 @@
 
 .sheet-captcha { --w: 430px; --in: 16px; }
 .cap-ask { font-size: 16px; line-height: 1.3; }
+.cap-ask:focus, .sheet .lead:focus { outline: 0; }
+.cap-ask small { display: block; margin-bottom: 3px; font-size: 15px; color: var(--ink-2); }
 .cap-ask b { display: block; font-size: 24px; font-weight: 850; letter-spacing: -.01em; }
 .cap-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 14px; }
 .cap-tile { position: relative; aspect-ratio: 1; border-radius: 6px; overflow: hidden; }
@@ -151,16 +159,17 @@
 
 /* ------------------------------------------------------------------ Overclocking */
 
-.bet { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 20px 0; }
-.bet div { padding: 13px 18px; border-radius: 9px; background: #d6eee0; color: var(--green-deep); }
-.bet div:last-child { background: #fbdfe0; color: var(--red-deep); }
-.bet dt { font-size: 15px; font-weight: 600; }
-.bet dd { margin: 2px 0 0; font-size: 26px; font-weight: 900; line-height: 1.2; }
+.bet { margin: 18px 0; }
+.bet caption { padding-bottom: 6px; text-align: left; font-size: 15px; font-weight: 700; color: var(--ink-2); }
+.bet td { font-size: 22px; font-weight: 900; }
+.bet tr:nth-child(2) td { color: var(--green-deep); }
+.bet tr:nth-child(3) td { color: var(--red-deep); }
 
 /* ------------------------------------------------------------------ fin de manche */
 
 .round-grid { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 32px; align-items: start; }
 .round-grid.solo { grid-template-columns: minmax(0, 1fr); }
+.standing { display: none; }
 .download h3 { margin-top: 16px; font-size: 21px; overflow-wrap: anywhere; }
 .download p { margin-top: 5px; font-size: 16px; line-height: 1.4; }
 /* L'image du fichier, sur un petit écran. */
@@ -211,8 +220,9 @@
 .bar i { position: absolute; inset: 0; background: var(--orange); border-radius: 2px; transform-origin: 0 50%; transform: scaleX(var(--b)); }
 .sheet-round .bar i { animation: bar .9s var(--ease) 1.3s both; }
 @keyframes bar { from { transform: scaleX(var(--a)); } }
+.cheers { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
 .waiting { margin-right: auto; font-size: 15px; font-weight: 600; color: var(--ink-2); }
-.waiting:empty { display: none; }
+.waiting:empty, .waiting:not(:empty) + .standing { display: none; }
 
 /* ------------------------------------------------------------------ scores en cours */
 
@@ -278,9 +288,7 @@
 .families td { padding: 8px 8px 8px 0; border-top: 1px solid var(--rule); }
 .families td > div { display: flex; align-items: center; gap: 10px; }
 .families .sig { flex: none; width: 38px; }
-.drawer .families td > div { flex-direction: column; align-items: flex-start; gap: 5px; }
-.drawer .families .sig { width: 32px; }
-.drawer .families td { vertical-align: top; }
+.families .owned { font-weight: 700; color: var(--orange-ink); }
 .families b { display: block; font-size: 15px; line-height: 1.2; }
 .families small { display: block; font-size: 14px; line-height: 1.25; color: var(--ink-2); }
 .list { width: 100%; max-width: 780px; margin-top: 10px; border-collapse: collapse; font-size: 16px; }
@@ -290,6 +298,15 @@
 .list td.num { text-align: right; font-weight: 800; white-space: nowrap; padding-right: 0; }
 .list.score, .list.keys-list { max-width: 520px; }
 .list + p { margin-top: 16px; }
+/* Fiche d'un joueur : ses bottes. */
+.guards thead th { font-size: 14px; color: var(--ink-2); border-top: 0; }
+.guards th > div { display: flex; align-items: center; gap: 10px; }
+.guards tbody .sig { flex: none; width: 34px; }
+.guards tbody tr:not(.on) .sig { filter: grayscale(1); opacity: .35; }
+.guards tbody tr:not(.on) { color: var(--ink-2); }
+.guards td { vertical-align: middle; }
+.guards .on small { font-weight: 800; color: var(--green); }
+.fine-print { margin-top: 14px; font-size: 15px; color: var(--ink-2); }
 .keys-list kbd { background: #fff; box-shadow: inset 0 0 0 1px var(--edge), inset 0 -3px 0 var(--edge); padding: 2px 9px 5px; font-size: 14px; }
 .tips { display: grid; gap: 8px; padding-left: 22px; margin-bottom: 18px; }
 .tips li::marker { color: var(--orange-ink); }
@@ -315,15 +332,21 @@
   .download .screen-px::after { right: 10px; bottom: 6px; }
   .download h3 { margin-top: 0; }
   .download p { margin-top: 3px; font-size: 15px; }
-  .download .perk { grid-column: 1 / -1; margin-top: 14px; }
+  .download .perk { grid-column: 1 / -1; margin-top: 10px; }
 }
 @media (max-width: 620px) {
+  .round-grid { gap: 14px; }
   .tabs { padding-inline: 8px; }
   .tabs button { padding-inline: 11px; }
   .list th { min-width: 96px; }
   .gallery { grid-template-columns: 1fr 1fr; gap: 22px 14px; }
   .shelf { grid-template-columns: 1fr 1fr; gap: 22px 14px; }
   .shelf .screen-px { width: 116px; padding: 8px 8px 15px; }
+  .standing { display: block; flex: 1 0 100%; font-size: 15px; text-align: center; }
+  .sheet-round .btn { padding-inline: 14px; }
+  .standing sup { line-height: 0; }
+  .waiting { flex: 1 0 100%; text-align: center; }
+  .cheers { justify-content: center; gap: 6px; margin-top: 12px; }
   .listing { --e: 20px; margin-inline: calc(4px - var(--in)); }
   .listing table { font-size: 14px; }
   .listing caption { display: table-caption; padding-inline: 4px; }
@@ -345,22 +368,30 @@
   .families td > div { flex-direction: column; align-items: flex-start; gap: 5px; }
   .families td { vertical-align: top; }
   .families .sig { width: 32px; }
-  .bet { grid-template-columns: 1fr; }
 }
 
 /* ------------------------------------------------------------------ téléphone couché */
 
+@media (max-width: 380px) { .standing { font-size: 13.5px; } .sheet-round .btn-lg { font-size: 17px; } }
+@media (max-width: 355px) { .standing { font-size: 12.5px; } .sheet-round .sheet-actions { gap: 8px; } .sheet-round .sheet-actions .btn { padding-inline: 8px; font-size: 15.5px; } }
 @media (max-height: 480px) {
   .sheet { --in: 24px; max-height: calc(100dvh - 16px); }
   .sheet-bar { min-height: 48px; padding-block: 2px; }
   .sheet-bar h2, .sheet-match .sheet-bar h2 { font-size: 20px; }
   .sheet-body { padding-top: 14px; }
   .sheet .lead { font-size: 15px; }
+  .sheet .lead ~ .lead { margin-top: 6px; }
+  .bet { margin: 10px 0 0; }
+  .bet :is(th, td) { padding-block: 6px; }
+  .bet td { font-size: 19px; }
   .sheet-actions { margin-top: 6px; padding-block: 12px 14px; }
   .sheet-actions .btn { min-height: 44px; font-size: 16px; }
   .sheet-rules { height: calc(100dvh - 16px); }
   .rules { padding-top: 16px; }
   .round-grid { grid-template-columns: 190px minmax(0, 1fr); gap: 22px; }
+  /* Le bas du relevé est caché : le total du match se lit à côté des boutons. */
+  .standing { display: block; margin-right: auto; font-size: 15px; }
+  .standing sup { line-height: 0; }
   .download { display: block; }
   .download .screen-px { width: 96px; }
   .download h3 { margin-top: 8px; font-size: 17px; }

@@ -51,8 +51,12 @@ export const perkShort = (id) => (FILES[id] ? PERKS[FILES[id].perk].short : '');
 
 // ------------------------------------------------------------------ collection
 
+/** Fichiers envoyés : { id: nombre de fois }. Ce qui n'y ressemble pas est ignoré. */
 export function getCollection() {
-  try { return JSON.parse(localStorage.getItem('1024.collection')) || {}; } catch { return {}; }
+  try {
+    const c = JSON.parse(localStorage.getItem('1024.collection')) || {};
+    return Object.fromEntries(Object.entries(c).filter(([id, n]) => FILES[id] && n > 0));
+  } catch { return {}; }
 }
 
 /** Ajoute un fichier envoyé à la collection. Renvoie true si c'est la première fois. */

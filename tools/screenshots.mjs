@@ -16,7 +16,7 @@ const sleep = (ms) => new Promise((done) => { setTimeout(done, ms); });
 
 const me = { name: 'ada42', avatar: 'user5' };
 const bots = [{ name: 'HAL 9000', level: 'normal' }, { name: 'Clippy', level: 'normal' }];
-const settings = { targetScore: 5000, target: 0, pace: 1, bonding: true, contracts: true, events: true, hotline: true, payloads: true, hacker: true, commentary: true, copilot: true };
+const settings = { targetScore: 5000, target: 0, pace: 1, bonding: true, contracts: true, events: true, hotline: true, payloads: true, reconnect: true, overflow: true, hacker: true, commentary: true };
 
 /** Sauvegarde d'une partie solo au milieu d'une manche, telle que le jeu l'écrit. `change` retouche l'état. */
 function save(change = () => {}) {
@@ -32,11 +32,11 @@ function save(change = () => {}) {
   state.contracts = ['belts', 'powers'].map((c) => ({ id: c, by: null }));
   state.discard.push(mk('crash'));
   change(state, { mk, lay });
-  return JSON.stringify({ version: 3, me, bots, settings, speed: 1, state });
+  return JSON.stringify({ version: 4, me, bots, settings, speed: 1, state });
 }
 const captcha = (state) => {
   const tiles = ['mouse', 'cat', 'floppy', 'server', 'cat', 'toaster', 'cat', 'bsod', 'mouse'];
-  Object.assign(state, { phase: 'captcha', captcha: { seat: 0, kind: 'cat', tiles } });
+  Object.assign(state, { phase: 'captcha', captcha: { seat: 0, by: 1, kind: 'cat', tiles } });
 };
 const lastCard = (state, { mk, lay }) => {
   state.players[0].dist = lay(['d256', 'd256', 'd128', 'd128', 'd64', 'd64', 'd64']);
@@ -50,7 +50,7 @@ const pick = (type) => `(async () => { const { S } = await import('/js/ui/state.
 const SHOTS = [
   { name: 'table', size: WIDE, save: save(), steps: [resume, 3200, pick('d64'), 700] },
   { name: 'phone-home', size: PHONE, steps: [] },
-  { name: 'phone-table', size: PHONE, save: save(), steps: [resume, 3200] },
+  { name: 'phone-table', size: PHONE, save: save(), steps: [resume, 3200, pick('deny'), 700] },
   { name: 'phone-captcha', size: PHONE, save: save(captcha), steps: [resume, 3200] },
   { name: 'phone-file', size: PHONE, save: save(lastCard), steps: [resume, 3200, pick('d64'), 500, "document.querySelector('#dash [data-act=play]').click()", 6500] },
 ];

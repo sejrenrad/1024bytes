@@ -1,12 +1,13 @@
 // Animations de cartes : tout ce qui vole au-dessus de la table.
 
 import { $, esc, wait, reducedMotion } from './dom.js';
-import { CARD_TYPES } from '../cards.js';
+import { CARD_TYPES, FAMILIES } from '../cards.js';
 import { SCORING } from '../engine.js';
 import { cardSVG, cardBackSVG } from '../art/card-art.js';
 import { sfx } from '../audio.js';
 import { S } from './state.js';
 import { cardNode } from './hand.js';
+import { currentDialog } from './dialog.js';
 import { laneOf, fileOf, stateOf, plateOf, lcdMessage } from './table.js';
 
 let k = 1; // rythme des animations (1 = normal)
@@ -81,7 +82,7 @@ async function present(type, from, { ms = 420, w0, dx = 0, rot = 0 } = {}) {
 
 const deckRect = () => rect($('#deck .pc'));
 const binRect = () => rect($('#bin .pc'));
-const seatRect = (i) => rect($('.facts', laneOf(i))) || rect(plateOf(i));
+const seatRect = (i) => (laneOf(i) ? rect($('.facts', laneOf(i))) || rect(plateOf(i)) : null); // la table peut avoir été quittée
 const SMALL = 40;
 
 /** À appeler AVANT de redessiner la main : la carte jouée va en disparaître. */
@@ -95,8 +96,11 @@ export function origins(la, prev) {
 const upper = (s) => s.toUpperCase();
 const nameOf = (i) => (i === S.view.you ? 'vous' : S.view.players[i].name);
 const say = (a, b, tone) => lcdMessage(S.view, { lines: [upper(a), upper(b)], tone });
-/** « Clippy → vous », ou seulement la cible quand les deux noms ne tiennent pas sur l'écran. */
-const versus = (who, i) => (who.length + nameOf(i).length > 16 ? `→ ${nameOf(i)}` : `${who} → ${nameOf(i)}`);
+/** Qui vise qui, et avec quoi. Quand les deux noms ne tiennent pas sur une ligne, la carte montrée au centre dit le reste. */
+function aim(who, i, card, tone) {
+  if (who.length + nameOf(i).length <= 16) say(`${who} → ${nameOf(i)}`, card, tone);
+  else say(who, `${who === 'Vous' ? 'visez' : 'vise'} ${nameOf(i)}`, tone);
+}
 
 function shake(i) {
   const lane = laneOf(i);
@@ -104,8 +108,13 @@ function shake(i) {
   $('.file', lane).animate([0, -7, 6, -4, 3, 0].map((x) => ({ transform: `translateX(${x}px)` })), { duration: 420 * k, easing: 'ease-out' });
 }
 
-/** Joue l'animation d'une action. `land()` met la table à jour au moment où la carte arrive. */
-export async function animate(la, from, prev, land) {
+/** Rectangle d'une carte de ma main, pour la voir partir de sa place. */
+const inHand = (id) => rect(cardNode(id));
+/** Ma carte que l'attaque vient de faire sortir : une botte, un Proxy, ou celle que l'on me vole. */
+const taken = (type, prev) => { const v = S.view; return inHand(prev.hand.find((c) => c.type === type && !v.hand.some((h) => h.id === c.id))?.id); };
+
+/** Joue l'animation d'une action. `land()` met la table à jour quand la carte arrive ; `leave()`, ma main quand une carte en sort. */
+export async function animate(la, from, prev, land, leave) {
   const v = S.view;
   const mine = la.by === v.you;
   const src = from.card || seatRect(la.by);
@@ -120,7 +129,7 @@ export async function animate(la, from, prev, land) {
     if (fresh) await receive(fresh, deckRect(), true);
     return;
   }
-  if (la.type === 'pass') { say(who, mine ? 'passez votre tour' : 'passe son tour'); sfx('select'); land(); return; }
+  if (la.type === 'pass') { say(who, mine ? 'passez votre tour' : 'passe son tour'); sfx('select'); await pause(mine ? 300 : 800); land(); return; }
   if (la.type === 'discard') {
     sfx('discard');
     if (!mine) say(who, `jette ${CARD_TYPES[la.card.type].name}`);
@@ -146,15 +155,15 @@ export async function animate(la, from, prev, land) {
 
   const type = la.card.type;
   const d = CARD_TYPES[type];
-  const seat = la.proxied ? la.by : la.target;
+  const value = CARD_TYPES[la.as || type].value;
 
   if (la.gain) {
     const dest = rect($('.doc', fileOf(la.by)));
-    if (!mine) say(who, `+${la.gain} bytes`);
+    if (!mine) say(who, la.pair && la.gain >= 2 * value ? `${la.gain / 2} + ${la.gain / 2} bytes` : `+${la.gain} bytes`);
     const flights = [fly(la.as || type, src, dest, { ms: mine ? 380 : 420, w0, w1: 30, vanish: true })];
     if (la.pair) flights.push(wait(90 * k).then(() => fly(la.pair.type, from.pair || src, dest, { ms: 380, w0, w1: 30, vanish: true })));
     await Promise.all(flights);
-    sfx(la.pair ? 'bond' : CARD_TYPES[la.as || type].value === 16 ? 'dialup' : 'distance', la.gain);
+    sfx(la.pair ? 'bond' : value === 16 ? 'dialup' : 'distance', la.gain);
     land();
     await pause(520);
     return;
@@ -170,33 +179,30 @@ export async function animate(la, from, prev, land) {
   }
 
   if (d.cat === 'safety') {
-    say(`${who} : botte`, d.name, 'good');
+    say(`${who} : botte`, `${d.name} +${SCORING.safety} pts`, 'good');
     const card = await present(type, src, { w0 });
     sfx('safety');
     await pause(mine ? 260 : 620);
     await card.send(rect($('.sockets', laneOf(la.by))));
     land();
+    await immune(la.by, type);
     return;
   }
 
   if (d.cat === 'hazard') {
-    const hitMe = seat === v.you;
-    say(versus(who, la.target), d.name, 'alert');
+    aim(who, la.target, d.name, 'alert');
     sfx('hazard');
-    const card = await present(type, src, { w0, dx: la.coupFourre ? -0.32 : 0, rot: la.coupFourre ? -5 : 0 });
-    if (la.coupFourre) { await hotfix(la, card, land); return; }
-    await pause(mine && !la.proxied ? 220 : 720);
-    if (la.proxied) { sfx('hotfix'); say('Proxy !', `${upper(d.name)} RENVOYÉ`, 'good'); await pause(900); }
-    await card.send(rect(stateOf(seat)), { ms: 340 });
-    sfx(hitMe ? 'hit' : 'card');
-    land();
-    shake(seat);
-    await pause(hitMe ? 420 : 160);
+    const stopped = la.coupFourre || la.proxied;
+    const card = await present(type, src, { w0, dx: stopped ? -0.32 : 0, rot: stopped ? -5 : 0 });
+    if (stopped) { await (la.coupFourre ? hotfix : proxy)(la, card, prev, land, leave); return; }
+    await pause(mine ? 220 : 720);
+    await strike(card, la.target, land);
     return;
   }
 
   // Cartes Hack
-  say(la.target !== la.by ? versus(who, la.target) : who, d.name, 'info');
+  if (la.target !== la.by) aim(who, la.target, d.name, 'info');
+  else say(who, la.undone ? `annule${mine ? 'z' : ''} ${CARD_TYPES[la.undone].name}` : d.name, 'info');
   sfx('hack');
   const card = await present(type, src, { w0 });
   await pause(mine ? 320 : 780);
@@ -204,16 +210,56 @@ export async function animate(la, from, prev, land) {
     const fresh = mine ? v.hand.find((c) => !prev.hand.some((h) => h.id === c.id)) : null;
     card.send(binRect(), { w1: 60 });
     land();
+    // La victime voit partir sa carte ; le reste de la table n'en voit que le dos.
     if (fresh) await receive(fresh, seatRect(la.target));
-    else await fly(null, la.target === v.you ? rect($('#hand')) : seatRect(la.target), seatRect(la.by), { back: true, w0: SMALL, w1: 20, vanish: true });
+    else if (la.target === v.you) {
+      const spot = taken(la.stolen, prev);
+      leave();
+      say(`${who} vous vole`, CARD_TYPES[la.stolen].name, 'alert');
+      await fly(la.stolen, spot, seatRect(la.by), { ms: 900, w1: 24, vanish: true });
+    } else await fly(null, seatRect(la.target), seatRect(la.by), { back: true, w0: SMALL, w1: 20, vanish: true });
     return;
   }
   const at = type === 'loss' ? rect($('.doc', fileOf(la.target))) : type === 'captcha' ? rect(plateOf(la.target)) : la.target !== la.by ? rect(stateOf(la.target)) : null;
   await card.send(at || binRect(), { w1: at ? 34 : 60 });
   land();
   if (type === 'loss') { sfx('discard'); shake(la.target); }
-  if (type === 'ddos') v.players.forEach((_, i) => i !== la.by && shake(i));
+  if (type === 'ddos') {
+    la.hits.forEach(shake);
+    say(`${la.hits.length} connexion${la.hits.length > 1 ? 's' : ''}`, 'à terre', 'alert');
+    await pause(700);
+  }
   await pause(260);
+}
+
+/** L'attaque arrive sur sa cible. */
+async function strike(card, seat, land) {
+  const hitMe = seat === S.view.you;
+  await card.send(rect(stateOf(seat)), { ms: 340 });
+  sfx(hitMe ? 'hit' : 'card');
+  land();
+  shake(seat);
+  await pause(hitMe ? 420 : 160);
+}
+
+/** La carte qui arrête l'attaque sort de la main de la victime : de sa place exacte si c'est la mienne. */
+function counter(type, la, prev, leave) {
+  const mine = la.target === S.view.you ? taken(type, prev) : null;
+  leave();
+  return present(type, mine || seatRect(la.target), { ms: 300, w0: mine?.width || SMALL, dx: 0.32, rot: 6 });
+}
+
+/** Le Proxy sort de la main de la victime : l'attaque revient sur son auteur, ou finit à la corbeille s'il ne craint rien. */
+async function proxy(la, attack, prev, land, leave) {
+  const v = S.view;
+  await pause(320);
+  const shield = await counter('proxy', la, prev, leave);
+  sfx('hotfix');
+  say(`Proxy : ${nameOf(la.target)}`, la.bounced ? `retour ${la.by === v.you ? 'sur vous' : `sur ${nameOf(la.by)}`}` : 'attaque arrêtée', 'good');
+  await pause(1100);
+  shield.send(binRect(), { w1: 60 });
+  if (la.bounced) await strike(attack, la.by, land);
+  else { await attack.send(binRect(), { w1: 60 }); land(); }
 }
 
 /** Une carte rejoint ma main, face visible à l'arrivée. */
@@ -251,10 +297,10 @@ export async function deal(hand, seats) {
 }
 
 /** Le grand moment du jeu : la botte sort de la main et contre l'attaque en plein vol. */
-async function hotfix(la, attack, land) {
+async function hotfix(la, attack, prev, land, leave) {
   const v = S.view;
   await pause(480);
-  const safety = await present(la.coupFourre.type, seatRect(la.target), { ms: 300, w0: SMALL, dx: 0.32, rot: 6 });
+  const safety = await counter(la.coupFourre.type, la, prev, leave);
   sfx('hotfix');
   say('Hotfix !', `${nameOf(la.target)} +${SCORING.coupFourre + SCORING.safety} pts`, 'good');
   const stamp = document.createElement('div');
@@ -269,29 +315,42 @@ async function hotfix(la, attack, land) {
   await Promise.all([attack.send(binRect(), { w1: 70 }), safety.send(rect($('.sockets', laneOf(la.target))))]);
   stamp.remove();
   land();
+  await immune(la.target, la.coupFourre.type);
 }
 
+/** La botte est posée : dire à toute la table ce qu'elle arrête désormais. */
+async function immune(seat, safety) {
+  say(seat === S.view.you ? 'Sans effet sur vous' : `Immunité : ${nameOf(seat)}`, CARD_TYPES[safety].families.map((f) => CARD_TYPES[FAMILIES[f].hazard].name).join(' + '), 'good');
+  await pause(1300);
+}
+
+/** Appel au support. Le mien ouvre une fenêtre ; celui d'un adversaire passe sur l'écran, sans arrêter la partie. */
 async function hotline(la, src, w0, prev, land) {
   const v = S.view;
   const mine = la.by === v.you;
-  say('Hotline', 'Ça sonne…', 'wait');
-  sfx('ring');
+  const good = la.outcome === 'good';
+  say(mine ? 'Hotline' : `${nameOf(la.by)} → hotline`, 'Ça sonne…', 'wait');
+  if (mine) sfx('ring');
   await fly(la.card.type, src, binRect(), { w0, ms: 460 });
   land();
+  if (!mine) {
+    say(good ? `${nameOf(la.by)} reçoit` : nameOf(la.by), good ? CARD_TYPES[la.got].name : 'mal dépanné', good ? 'good' : 'wait');
+    await fly(la.got, deckRect(), seatRect(la.by), { back: !good, w1: 20, vanish: true });
+    await pause(700);
+    return;
+  }
   await pause(700);
-  const good = la.outcome === 'good';
-  sfx(good ? 'remedy' : la.outcome === 'bad' ? 'error' : 'discard');
-  const title = { none: 'Personne ne répond', bad: 'Le support a répondu', good: 'Le support a la solution' }[la.outcome];
-  const sign = notice({ title, text: `« ${la.line} »`, note: mine ? `Carte laissée : ${CARD_TYPES[la.card.type].name}` : `${v.players[la.by].name} y laisse ${CARD_TYPES[la.card.type].name}`, ms: mine ? 2300 : 1700 });
-  const fresh = mine ? v.hand.find((c) => !prev.hand.some((h) => h.id === c.id)) : null;
-  if (fresh) await receive(fresh, binRect());
-  else if (la.outcome !== 'none') await fly(null, binRect(), seatRect(la.by), { back: true, w1: 20, vanish: true });
+  sfx(good ? 'remedy' : 'error');
+  const fresh = v.hand.find((c) => !prev.hand.some((h) => h.id === c.id));
+  const name = (c) => CARD_TYPES[c.type].name;
+  const sign = notice({ title: good ? 'Le support a la solution' : 'Le support répond à côté', text: `«\u00a0${la.line}\u00a0»`, note: `Vous laissez ${name(la.card)}${fresh ? ` et recevez ${name(fresh)}` : ''}.`, ms: 3000 });
+  if (fresh) await receive(fresh, deckRect());
   await sign;
 }
 
 // ------------------------------------------------------------------ messages système
 
-/** Fenêtre d'alerte au milieu de la table. Se ferme seule ou au clic. */
+/** Fenêtre d'alerte au milieu de la table. Se ferme seule ou au clic. En solo, elle attend que le joueur ait fini de lire les règles ou une fiche. */
 export function notice({ title, text, note = '', ms = 2600 }) {
   return new Promise((resolve) => {
     layer().querySelectorAll('.notice').forEach((n) => n.remove());
@@ -301,23 +360,29 @@ export function notice({ title, text, note = '', ms = 2600 }) {
     const t = $('#track').getBoundingClientRect();
     el.style.top = `${t.top + t.height / 2}px`;
     layer().append(el);
+    let left = ms * Math.max(k, 0.12);
+    const timer = setInterval(() => { if (S.room || !currentDialog()) left -= 100; if (left <= 0) close(); }, 100);
     let done = false;
     const close = () => {
       if (done) return;
       done = true;
+      clearInterval(timer);
       el.classList.add('out');
       setTimeout(() => el.remove(), 240);
       resolve();
     };
     el.onclick = close;
-    setTimeout(close, ms * Math.max(k, 0.12));
   });
 }
+
+/** Ferme le message affiché : le joueur est déjà passé à la suite. */
+export const skipNotice = () => layer().querySelectorAll('.notice').forEach((n) => n.click());
 
 /** La corbeille repart dans la pioche. */
 export async function reshuffle() {
   sfx('shuffle');
-  lcdMessage(S.view, { lines: ['CORBEILLE RECYCLÉE', 'NOUVELLE PIOCHE'] });
+  const { maxReshuffles, reshuffles } = S.view;
+  lcdMessage(S.view, { lines: ['CORBEILLE RECYCLÉE', maxReshuffles > reshuffles ? `ENCORE ${maxReshuffles - reshuffles} FOIS` : 'DERNIÈRE FOIS'] });
   await Promise.all([0, 1, 2, 3, 4].map((i) => wait(i * 80 * k).then(() => fly(null, binRect(), deckRect(), { back: true, ms: 380 }))));
 }
 

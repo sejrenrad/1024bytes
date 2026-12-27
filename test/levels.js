@@ -4,7 +4,7 @@ import { createMatch, applyAction, decideExtension } from '../public/js/engine.j
 import { chooseAction, chooseExtension, solveCaptcha } from '../public/js/bot.js';
 
 const RULES = {
-  stable: { hacker: false, events: false, bonding: false, contracts: false, hotline: false, payloads: false },
+  stable: { hacker: false, events: false, bonding: false, contracts: false, hotline: false, payloads: false, reconnect: false, overflow: false },
   beta: {},
   nightly: { hacker: true },
 };

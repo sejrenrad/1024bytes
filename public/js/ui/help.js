@@ -1,81 +1,107 @@
-// Règles, galerie de cartes, collection de fichiers, aide-mémoire et journal système.
+// Règles, galerie de cartes, fiche d'un joueur, collection de fichiers et journal système.
 
-import { $, $$, esc, escFile, plural, canHover } from './dom.js';
+import { $, $$, esc, escFile, plural, canHover, store } from './dom.js';
 import { openDialog } from './dialog.js';
+import { DEFAULT_OPTS } from './options.js';
 import { CARD_TYPES, FAMILIES, CATEGORY_LABEL, TARGET, THROTTLE_MAX, MAX_256 } from '../cards.js';
-import { SCORING, HOTLINE, HAND_SIZE, MAX_RESHUFFLES } from '../engine.js';
-import { CONTRACTS } from '../contracts.js';
+import { SCORING, HAND_SIZE, HAND_LIMIT, MAX_RESHUFFLES } from '../engine.js';
+import { CONTRACTS, fitsRules } from '../contracts.js';
 import { EVENTS } from '../events.js';
 import { FILES, PERKS } from '../files.js';
 import { ICONS } from '../art/icons.js';
 import { emblemSVG } from '../art/emblems.js';
 import { cardSVG } from '../art/card-art.js';
-import { pixelSVG, getCollection } from '../payload.js';
+import { pixelSVG, getCollection, perkShort } from '../payload.js';
 import { sfx } from '../audio.js';
-import { cardEffect } from './dash.js';
+import { cardEffect, stoppedBy } from './dash.js';
+import { versionLabel } from '../version.js';
 import { S } from './state.js';
 
 const N = (t) => CARD_TYPES[t].name;
 const types = (cat) => Object.keys(CARD_TYPES).filter((t) => CARD_TYPES[t].cat === cat);
 const count = (cat) => types(cat).reduce((s, t) => s + CARD_TYPES[t].count, 0);
 
+/** Règles de la partie en cours, du salon, ou de la prochaine partie solo : l'aide décrit celles-là. */
+const rulesNow = () => S.view?.config || S.room?.settings || { ...DEFAULT_OPTS, ...store.get('solo')?.opts };
+
+/** Sous le nom d'une carte : sa ligne technique, ou qui a posé la botte pendant la partie. */
+function subline(type) {
+  const owner = S.view?.players.find((p) => p.safeties.some((s) => s.type === type));
+  return owner ? `<small class="owned">Posée par ${owner.index === S.view.you ? 'vous' : esc(owner.name)}</small>` : `<small>${esc(CARD_TYPES[type].sub)}</small>`;
+}
 const families = () => `<table class="families"><thead><tr><th scope="col">Attaque</th><th scope="col">Parade</th><th scope="col">Botte</th></tr></thead><tbody>${Object.values(FAMILIES).map((f) =>
-  `<tr>${['hazard', 'remedy', 'safety'].map((k) => `<td><div><span class="sig">${emblemSVG(f[k])}</span><span><b>${esc(N(f[k]))}</b><small>${esc(CARD_TYPES[f[k]].sub)}</small></span></div></td>`).join('')}</tr>`).join('')}</tbody></table>`;
+  `<tr>${['hazard', 'remedy', 'safety'].map((k) => `<td><div><span class="sig">${emblemSVG(f[k])}</span><span><b>${esc(N(f[k]))}</b>${subline(f[k])}</span></div></td>`).join('')}</tr>`).join('')}</tbody></table>`;
+const hacks = () => `<table class="list">${types('hack').map((t) => `<tr><th scope="row">${esc(N(t))}</th><td>${esc(CARD_TYPES[t].effect)}</td></tr>`).join('')}</table>`;
 
 const gallery = (cat) => `<div class="gallery">${types(cat).map((t) => `<figure><div>${cardSVG(t)}</div><figcaption><b>${esc(N(t))}</b><span>${esc(cardEffect(t))}</span><small>${plural(CARD_TYPES[t].count, 'exemplaire')}. ${esc(CARD_TYPES[t].flavor)}</small></figcaption></figure>`).join('')}</div>`;
 
 /** Nom de fichier qui peut se couper après un tiret bas plutôt qu'en plein milieu d'un mot. */
 const fileName = (f) => escFile(f.name);
-const pct = (x) => `${Math.round(x * 100)} %`;
+
+/** Règles en option : [réglage, nom, texte]. Pendant une partie, seules celles qui sont actives s'affichent. */
+const EXTRAS = [
+  ['reconnect', 'Reprise automatique', () => '<p>Chacun commence la manche avec un ALLOW en main, et réparer suffit à rouvrir sa connexion. Sans cette règle, il faut un nouvel ALLOW après chaque réparation.</p>'],
+  ['overflow', 'Dernier paquet', () => '<p>La carte qui termine votre transfert peut dépasser l’objectif : le surplus est perdu. Sans cette règle, il faut finir pile.</p>'],
+  ['bonding', 'Agrégation', () => '<p>Deux cartes Transfert identiques, sauf la Fibre, peuvent partir ensemble dans le même tour. Le total compte pour le Throttle : deux 16 passent, deux 32 non.</p>'],
+  ['contracts', 'Contrats', (on) => `<p>Deux contrats sont affichés en haut de la table. Le premier joueur qui en remplit un empoche ses points. Un tour de table plus tard, un autre le remplace ; celui que plus personne ne peut remplir part aussitôt.</p>
+    <table class="list">${Object.entries(CONTRACTS).filter(([id]) => fitsRules(id, on)).map(([, c]) => `<tr><th scope="row">${esc(c.name)}</th><td>${esc(c.desc)}</td><td class="num">+${c.pts}</td></tr>`).join('')}</table>`],
+  ['events', 'Événements réseau', () => `<p>Le premier incident tombe après 3 ou 4 tours de table, les suivants tous les 5 à 8.</p>
+    <table class="list">${Object.values(EVENTS).map((e) => `<tr><th scope="row">${esc(e.name)}</th><td>${esc(e.desc)}</td></tr>`).join('')}</table>`],
+  ['hotline', 'Hotline', () => '<p>Une fois par manche, quand votre connexion est coupée ou fermée et que rien dans votre main ne la répare, vous pouvez appeler le support au lieu de jouer. Vous y laissez une carte au hasard, jamais une botte ni une carte qui terminerait votre transfert, et il vous trouve celle qui vous débloque.</p>'],
+  ['payloads', 'Fichiers', () => `<p>Chaque joueur envoie un fichier dont l’image se charge au fil du transfert. L’envoyer en entier donne un avantage à la manche suivante.</p>
+    <table class="list">${Object.entries(PERKS).map(([k, p]) => `<tr><th scope="row">${esc(p.short)}</th><td>${esc(p.desc)}<small>${Object.values(FILES).filter((f) => f.perk === k).map(fileName).join(', ')}</small></td></tr>`).join('')}</table>`],
+];
+
+const passes = (on) => on.bonding || on.hacker; // sans agrégation ni carte Hack, la main ne descend jamais assez pour passer
+const grows = (on) => passes(on) || on.payloads || on.events; // ce qui peut faire dépasser les cartes de départ
 
 const TABS = {
-  play: ['Jouer', () => `
-    <p class="lead">Transférez exactement ${TARGET} bytes avant les autres. À quatre joueurs, l’objectif descend à 768.</p>
+  play: ['L’essentiel', (on) => `
+    <p class="lead">Transférez ${on.overflow ? '' : 'exactement '}${TARGET} bytes avant les autres. À quatre joueurs, l’objectif descend à 768.</p>
     <ol class="steps">
-      <li><b>Piochez une carte.</b> Puis jouez-en une, ou jetez-en une. Vous pouvez aussi passer si vous avez ${HAND_SIZE} cartes ou moins.</li>
-      <li><b>Ouvrez la connexion avec un ALLOW.</b> Sans lui, le pare-feu refuse toutes vos cartes Transfert.</li>
-      <li><b>Envoyez vos Transferts</b> de 16 à 256 bytes. On ne dépasse jamais l’objectif, et la Fibre est limitée à ${MAX_256} cartes par manche.</li>
-      <li><b>Attaquez ceux qui sont connectés.</b> La victime doit jouer la parade, puis un nouvel ALLOW.</li>
+      <li><b>Piochez une carte</b>${grows(on) ? `, sauf si vous en avez déjà ${HAND_LIMIT}` : ''}. Puis jouez-en une, ou jetez-en une.${passes(on) ? ` S’il vous en reste ${HAND_SIZE} ou moins après la pioche, vous pouvez aussi passer.` : ''}</li>
+      <li><b>Ouvrez la connexion avec un ALLOW.</b> Sans lui, le pare-feu refuse toutes vos cartes Transfert.${on.reconnect ? ' Chacun en reçoit un au début de la manche.' : ''}</li>
+      <li><b>Envoyez vos Transferts</b> de 16 à 256 bytes. ${on.overflow ? 'Le dernier peut dépasser l’objectif : le surplus est perdu.' : 'On ne dépasse jamais l’objectif : il faut finir pile.'} La Fibre est limitée à ${MAX_256} cartes par manche.</li>
+      <li><b>Attaquez ceux qui sont connectés.</b> ${on.reconnect ? 'Ils ne transfèrent plus rien avant d’avoir joué la parade.' : 'Ils doivent jouer la parade, puis un nouvel ALLOW.'}</li>
     </ol>
     ${families()}
-    <h3>Throttle</h3><p>Il ne coupe pas la connexion de sa cible, il la bride : ${THROTTLE_MAX} bytes par tour au maximum, jusqu’à l’Upgrade.</p>
-    <h3>Bottes et Hotfix</h3><p>Une botte immunise pour toute la manche, rapporte ${SCORING.safety} points et vous fait rejouer. Gardez-la en main : si l’on vous attaque avec la carte qu’elle contre, elle part toute seule. C’est le Hotfix, ${SCORING.coupFourre} points de plus, et la main est à vous.</p>
-    <h3>Fin de manche</h3><p>La manche s’arrête quand un joueur atteint l’objectif, ou quand il ne reste plus rien à jouer. La corbeille se recycle ${MAX_RESHUFFLES} fois en pioche.</p>
-    <p class="credit">D’après le Mille Bornes d’Edmond Dujardin (1954). Aucun câble n’a été maltraité pendant le développement, sauf par la pelleteuse.</p>`],
+    <h3>Throttle</h3><p>Il ne coupe pas la connexion de sa cible, il la bride : ${THROTTLE_MAX} bytes par tour au maximum, jusqu’à l’Upgrade. Il se pose même sur un joueur qui n’est pas connecté.</p>
+    <h3>Bottes et Hotfix</h3><p>Une botte arrête ses attaques pour toute la manche, rapporte ${SCORING.safety} points et vous fait rejouer. Posée trop tard, elle annule quand même l’attaque en cours. Gardée en main, elle part toute seule au moment où l’on vous attaque : c’est le Hotfix, ${SCORING.coupFourre} points de plus, et la main est à vous.</p>
+    <p>${N('root')} remplace aussi tous vos ALLOW. Pendant la partie, touchez le nom d’un joueur pour voir ses bottes et ce qu’elles arrêtent.</p>
+    ${S.view?.config.hacker ? `<h3>Cartes Hack</h3>${hacks()}` : ''}
+    <h3>Fin de manche</h3><p>La manche s’arrête quand un joueur atteint l’objectif, ou quand plus personne ne peut avancer. La corbeille se recycle ${MAX_RESHUFFLES} fois en pioche.</p>
+    <p>Quand l’objectif est réduit, celui qui l’atteint peut encaisser, ou relancer jusqu’à ${TARGET} pour toute la table : c’est l’Overclocking, l’allonge du 1000 bornes.</p>
+    <p class="credit">D’après le Mille Bornes d’Edmond Dujardin (1954). Aucun câble n’a été maltraité pendant le développement, sauf par la pelleteuse.<br>${versionLabel()}</p>`],
   cards: ['Cartes', () => ['distance', 'hazard', 'remedy', 'safety', 'hack'].map((cat) => `<h3>${CATEGORY_LABEL[cat]}s, ${count(cat)} cartes${cat === 'hack' ? ' en option' : ''}</h3>${gallery(cat)}`).join('')],
-  extra: ['Règles en plus', () => `
-    <p class="lead">Chacune s’active ou se coupe avant la partie, dans « Régler dans le détail ».</p>
-    <h3>Agrégation</h3><p>Deux cartes Transfert identiques, sauf la Fibre, peuvent partir ensemble dans le même tour. Le total compte pour le Throttle : deux 16 passent, deux 32 non.</p>
-    <h3>Contrats</h3><p>Deux contrats sont affichés en haut de la table à chaque manche. Le premier joueur qui en remplit un empoche ses points.</p>
-    <table class="list">${Object.values(CONTRACTS).map((c) => `<tr><th scope="row">${esc(c.name)}</th><td>${esc(c.desc)}</td><td class="num">+${c.pts}</td></tr>`).join('')}</table>
-    <h3>Événements réseau</h3><p>Le premier incident tombe après 3 ou 4 tours de table, les suivants tous les 5 à 8.</p>
-    <table class="list">${Object.values(EVENTS).map((e) => `<tr><th scope="row">${esc(e.name)}</th><td>${esc(e.desc)}</td></tr>`).join('')}</table>
-    <h3>Hotline</h3><p>Quand votre connexion est coupée, vous pouvez appeler le support au lieu de jouer. Vous y laissez une carte au hasard, jamais une botte. Dans ${pct(HOTLINE.answer)} des cas quelqu’un décroche et vous en donne une autre, qui est la bonne ${Math.round(HOTLINE.competent * 10)} fois sur 10.</p>
-    <h3>Fichiers</h3><p>Chaque joueur envoie un fichier dont l’image se charge au fil du transfert. L’envoyer en entier donne un avantage à la manche suivante.</p>
-    <table class="list">${Object.entries(PERKS).map(([k, p]) => `<tr><th scope="row">${esc(p.short)}</th><td>${esc(p.desc)}<small>${Object.values(FILES).filter((f) => f.perk === k).map(fileName).join(', ')}</small></td></tr>`).join('')}</table>
-    <h3>Overclocking</h3><p>C’est l’allonge du 1000 bornes : quand l’objectif est réduit, celui qui l’atteint peut encaisser ou relancer jusqu’à ${TARGET} pour toute la table.</p>`],
-  score: ['Points', () => `
+  extra: ['Règles en plus', (on) => {
+    const playing = !!S.view;
+    const off = EXTRAS.filter(([k]) => playing && !on[k]).map(([, name]) => name);
+    return `<p class="lead">${!playing ? 'Chacune s’active ou se coupe avant la partie, dans « Régler dans le détail ».' : off.length ? `Coupé dans cette partie : ${off.join(', ')}.` : 'Tout est activé dans cette partie.'}</p>
+      ${EXTRAS.filter(([, name]) => !off.includes(name)).map(([, name, html]) => `<h3>${name}</h3>${html(on)}`).join('')}`;
+  }],
+  score: ['Points', (on) => `
     <table class="list score">${[
       ['Chaque byte transféré', 1], ['Chaque botte posée', SCORING.safety], ['Les quatre bottes', SCORING.allSafeties], ['Chaque Hotfix', SCORING.coupFourre],
-      ['Chaque contrat rempli', '100 ou 150'], ['Transfert terminé', SCORING.tripCompleted],
-    ].map(([l, n]) => `<tr><th scope="row">${l}</th><td class="num">+${n}</td></tr>`).join('')}</table>
+      on.contracts && ['Chaque contrat rempli', '100 ou 150'], ['Transfert terminé', SCORING.tripCompleted],
+    ].filter(Boolean).map(([l, n]) => `<tr><th scope="row">${l}</th><td class="num">+${n}</td></tr>`).join('')}</table>
     <h3>En plus, pour celui qui termine son transfert</h3>
     <table class="list score">${[
       ['Sans aucune carte Fibre', SCORING.safeTrip], ['Pioche épuisée', SCORING.delayedAction], ['Tous les adversaires à zéro', SCORING.shutout], ['Après un Overclocking', SCORING.extension],
     ].map(([l, n]) => `<tr><th scope="row">${l}</th><td class="num">+${n}</td></tr>`).join('')}</table>
     <p>Le match s’arrête à la fin de la manche où un joueur atteint le score choisi.</p>`],
-  keys: ['Commandes', () => `
+  keys: ['Commandes', (on) => `
     <ul class="tips">
       <li>Touchez une carte, puis choisissez l’action dans le panneau.</li>
       <li>Ou glissez-la : sur votre ligne, sur celle d’un adversaire ou dans la corbeille.</li>
       <li>Deux petits coups sur une carte la jouent tout de suite, si sa cible est évidente.</li>
       <li>Glissez une carte dans la main pour la ranger ailleurs.</li>
-      <li>Touchez les scores, en haut, pour le détail du match et des contrats.</li>
+      <li>Touchez le nom d’un joueur pour voir ses bottes et ce qu’elles arrêtent.</li>
+      <li>Touchez les scores, en haut, pour le détail du match${on.contracts ? ' et des contrats' : ''}.</li>
     </ul>
     ${canHover ? `<table class="list keys-list">${[
-      ['Espace', 'Piocher'], ['1 à 9', 'Choisir une carte'], ['Entrée', 'Jouer la carte choisie'], ['Suppr', 'Jeter la carte choisie'], ['Échap', 'Annuler le choix'],
-      ['C', 'Demander un conseil'], ['P', 'Passer'], ['Maj + ← →', 'Déplacer la carte choisie'], ['T', 'Trier la main'], ['H', 'Ouvrir l’aide-mémoire'], ['J', 'Ouvrir le journal système'],
-    ].map(([k, l]) => `<tr><th scope="row"><kbd>${k}</kbd></th><td>${l}</td></tr>`).join('')}</table>` : ''}`],
+      ['Espace', 'Piocher'], ['1 à 9', 'Choisir une carte'], ['Entrée', 'Jouer la carte choisie (Tab change de cible)'], ['Suppr', 'Jeter la carte choisie'], ['Échap', 'Annuler le choix'],
+      passes(on) && ['P', 'Passer'], ['Maj + ← →', 'Déplacer la carte choisie'], ['T', 'Trier la main'], ['H', 'Ouvrir les règles'], ['J', 'Ouvrir le journal système'],
+    ].filter(Boolean).map(([k, l]) => `<tr><th scope="row"><kbd>${k}</kbd></th><td>${l}</td></tr>`).join('')}</table>` : ''}`],
 };
 
 export function openRules(tab = 'play') {
@@ -84,7 +110,7 @@ export function openRules(tab = 'play') {
     <div class="rules" role="tabpanel" tabindex="-1"></div>`, { size: 'l', closable: true });
   const show = (k) => {
     $$('[data-tab]', el).forEach((b) => b.setAttribute('aria-selected', b.dataset.tab === k));
-    $('.rules', el).innerHTML = TABS[k][1]();
+    $('.rules', el).innerHTML = TABS[k][1](rulesNow());
     $('.rules', el).scrollTop = 0;
     $(`[data-tab="${k}"]`, el).scrollIntoView({ inline: 'center', block: 'nearest' });
   };
@@ -124,50 +150,58 @@ export function openContract(id) {
   { size: 's', closable: true });
 }
 
-// ------------------------------------------------------------------ panneau latéral : aide-mémoire et journal
+/** Fiche d'un joueur : ses bottes, ce qu'elles arrêtent, et ce qui le gêne en ce moment. */
+export function openPlayer(i) {
+  const p = S.view.players[i];
+  const family = p.status.code === 'blocked' && Object.values(FAMILIES).find((f) => f.hazard === p.status.hazard);
+  const facts = [
+    family ? `Connexion coupée : ${N(family.hazard)}. Il faut ${N(family.remedy)}${S.view.config.reconnect || family.remedy === 'allow' || p.safeties.some((s) => s.type === 'root') ? '' : ', puis un ALLOW'}.`
+      : p.status.code === 'waiting' ? 'Connexion fermée : il faut un ALLOW pour l’ouvrir.' : 'Connexion ouverte.',
+    p.limited && `Débit bridé par Throttle : ${THROTTLE_MAX} bytes par tour au maximum, jusqu’à l’Upgrade.`,
+    p.vpn && 'Sous VPN : personne ne peut le viser jusqu’à son prochain tour.',
+    p.captcha && 'Un Captcha l’attend à son prochain tour.',
+  ].filter(Boolean);
+  openDialog('player', esc(p.name), `
+    <p class="lead">${facts.map(esc).join(' ')}</p>
+    <table class="list guards"><thead><tr><th scope="col">Botte</th><th scope="col">Arrête</th></tr></thead><tbody>${types('safety').map((t) => {
+      const own = p.safeties.find((s) => s.type === t);
+      return `<tr class="${own ? 'on' : ''}"><th scope="row"><div><span class="sig">${emblemSVG(t)}</span><span>${esc(N(t))}<small>${own ? (own.cf ? 'Posée en Hotfix' : 'Posée') : 'Pas posée'}</small></span></div></th><td>${esc(stoppedBy(t))}</td></tr>`;
+    }).join('')}</tbody></table>
+    <p class="fine-print">${plural(p.total, 'byte')} sur ${S.view.goal}, ${plural(p.handCount, 'carte')} en main.${p.file ? ` Son fichier : ${fileName(FILES[p.file])}. S’il arrive entier, avantage à la manche suivante : ${esc(perkShort(p.file))}.` : ''}</p>`,
+  { size: 's', closable: true });
+}
 
-let drawer = null;
+// ------------------------------------------------------------------ panneau latéral : le journal système
+
+let open = false;
+export const logOpen = () => open;
 
 const LOG_ICON = { system: 'chip', event: 'warning', hotline: 'phone', contract: 'trophy', extension: 'bolt', reshuffle: 'cards', comment: 'chat', captcha: 'eye', payload: 'folder' };
 
-function drawerHTML() {
-  if (drawer === 'cheat') {
-    const hack = S.view?.config.hacker;
-    return `<h2>Aide-mémoire</h2>${families()}
-      ${hack ? `<table class="list">${types('hack').map((t) => `<tr><th scope="row">${esc(N(t))}</th><td>${esc(CARD_TYPES[t].effect)}</td></tr>`).join('')}</table>` : '<p>Une botte gardée en main contre l’attaque de sa ligne : c’est le Hotfix.</p>'}`;
+export function renderLog() {
+  const el = $('#drawer');
+  el.hidden = !open;
+  $('#btnLog').setAttribute('aria-pressed', open);
+  if (!open || !S.view) return;
+  const key = String(S.view.log.at(-1)?.seq);
+  if (el.dataset.k === key) return;
+  if (!el.firstChild) {
+    el.innerHTML = `<button class="sheet-x" aria-label="Fermer">${ICONS.x}</button><h2>Journal système</h2><ol class="log"></ol>`; // la croix reste en place : un clic en cours n'est pas perdu
+    el.firstChild.onclick = () => toggleLog(false);
   }
-  return `<h2>Journal système</h2><ol class="log">${S.view.log.map((l) => {
+  // On suit la dernière ligne, sauf si le joueur est remonté lire le début.
+  const list = $('.log', el);
+  const top = el.dataset.k && list.scrollTop + list.clientHeight < list.scrollHeight - 24 ? list.scrollTop : null;
+  el.dataset.k = key;
+  list.innerHTML = S.view.log.map((l) => {
     const icon = (l.card && emblemSVG(l.card)) || ICONS[LOG_ICON[l.kind]] || '';
     return `<li class="k-${l.kind}"><span class="sig">${icon}</span><span>${esc(l.text)}</span></li>`;
-  }).join('')}</ol>`;
+  }).join('');
+  list.scrollTop = top ?? list.scrollHeight;
 }
 
-export function renderDrawer() {
-  const el = $('#drawer');
-  el.hidden = !drawer;
-  $('#btnCheat').setAttribute('aria-pressed', drawer === 'cheat');
-  $('#btnLog').setAttribute('aria-pressed', drawer === 'log');
-  if (!drawer || !S.view) return;
-  const key = drawer === 'log' ? `log${S.view.log.at(-1)?.seq}` : `cheat${S.view.config.hacker}`;
-  if (el.dataset.k === key) return;
-  const old = $('.log', el);
-  // On suit la dernière ligne, sauf si le joueur est remonté lire le début.
-  const top = el.dataset.k && old && old.scrollTop + old.clientHeight < old.scrollHeight - 24 ? old.scrollTop : null;
-  el.dataset.k = key;
-  el.setAttribute('aria-label', drawer === 'log' ? 'Journal système' : 'Aide-mémoire');
-  if (!el.firstChild) {
-    el.innerHTML = `<button class="sheet-x" aria-label="Fermer">${ICONS.x}</button>`;
-    el.firstChild.onclick = () => toggleDrawer(null);
-  }
-  while (el.children.length > 1) el.lastChild.remove(); // la croix reste en place : un clic en cours n'est pas perdu
-  el.firstChild.insertAdjacentHTML('afterend', drawerHTML());
-  const list = $('.log', el);
-  if (list) list.scrollTop = top ?? list.scrollHeight;
-}
-
-export function toggleDrawer(which) {
-  drawer = drawer === which ? null : which;
+export function toggleLog(on = !open) {
+  open = on;
   $('#drawer').dataset.k = '';
-  renderDrawer();
+  renderLog();
 }
-export const drawerOpen = () => drawer;

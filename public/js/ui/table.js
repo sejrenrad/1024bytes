@@ -14,11 +14,12 @@ import { LcdPanel } from '../art/lcd.js';
 import { ByteGrid, gridFor } from '../art/bytes.js';
 import { ICONS } from '../art/icons.js';
 import { docSVG, perkShort } from '../payload.js';
-import { S, isMyTurn } from './state.js';
+import { S, isMyTurn, timeLeft } from './state.js';
 
 const SAFETIES = ['root', 'ups', 'standby', 'mesh'];
 const name = (t) => CARD_TYPES[t].name;
 const immunity = (t) => CARD_TYPES[t].families.map((f) => name(FAMILIES[f].hazard)).join(' et ');
+let missed = {}; // siège → pourquoi la carte choisie ne peut pas le viser
 
 let lcd = null;
 let builtFor = '';
@@ -43,23 +44,23 @@ function build(v) {
     const mine = i === v.you;
     const level = p.isBot ? `, niveau ${BOT_LEVELS[p.difficulty]?.label}` : '';
     return `<div class="lane ${mine ? 'mine' : ''}" data-seat="${i}" data-drop="seat:${i}">
-      <div class="plate">
+      <button class="plate">
         <span class="face">${avatarSVG(p.avatar)}</span>
         <span class="who" title="${esc(p.name + level)}">${esc(p.name)}</span>
         <span class="count num" data-f="total" title="Bytes transférés">0</span>
         <span class="sockets" data-f="sockets"></span>
         <span class="facts"><span data-f="cards" title="Cartes en main"></span><span class="pts" data-f="score" title="Score du match"></span></span>
         <i class="timer" data-f="timer"></i>
-      </div>
+      </button>
       <div class="bus">
         <i class="feed"></i>
         <canvas class="grid" data-f="grid" aria-hidden="true"></canvas>
         <div class="vals" data-f="vals"></div>
-        <div class="file"><div class="doc" data-f="doc"></div><span class="chip chip-state"></span><span class="chip chip-limit"></span><div class="tags" data-f="tags"></div></div>
+        <div class="file"><div class="doc" data-f="doc"></div><span class="chip chip-state"></span><span class="chip chip-limit"></span><div class="tags" data-f="tags"></div><div class="leak before" data-f="before"></div><div class="leak after" data-f="after"></div></div>
       </div>
       <div class="open-hand" data-f="open"></div>
     </div>`;
-  }).join('')}<div class="cpu" aria-hidden="true"><b>1024</b></div>`;
+  }).join('')}<div class="cpu" aria-hidden="true"><b></b></div>`;
   grids.clear();
   lanes().forEach((lane) => grids.set(Number(lane.dataset.seat), new ByteGrid(f(lane, 'grid'))));
 }
@@ -88,6 +89,7 @@ function updateLane(i, v, animate) {
   lane.classList.toggle('vpn', p.vpn);
   lane.classList.toggle('arrived', p.total >= v.goal);
   lane.classList.toggle('far', done > 0.55);
+  lane.classList.toggle('near', !!geometry && geometry.w * (1 - done) < 100); // plus la place du fichier et de ses deux emblèmes
   lane.dataset.hazard = p.status.code === 'blocked' ? p.status.hazard : '';
 
   f(lane, 'total').textContent = p.total;
@@ -95,11 +97,9 @@ function updateLane(i, v, animate) {
   setHTML(f(lane, 'score'), `${ICONS.trophy}<span class="num">${fmt(p.score)}</span>`);
   setHTML(f(lane, 'sockets'), SAFETIES.map((t) => {
     const own = p.safeties.find((s) => s.type === t);
-    return own
-      ? `<span class="${own.cf ? 'cf' : ''}" title="${name(t)} : immunité contre ${immunity(t)}${own.cf ? ' (posée en Hotfix)' : ''}">${emblemSVG(t, name(t))}</span>`
-      : `<span class="slot" title="${name(t)} : pas encore posée"></span>`;
+    return `<span class="${own ? (own.cf ? 'cf' : '') : 'slot'}" title="${name(t)} arrête ${immunity(t)}${own ? (own.cf ? ' (posée en Hotfix)' : '') : ' : pas encore posée'}">${emblemSVG(t)}</span>`;
   }).join(''));
-  setHTML(f(lane, 'tags'), `${p.connected ? '' : '<span title="Un robot joue à sa place jusqu’à son retour">Absent</span>'}${p.vpn ? '<span title="Intouchable jusqu’à son prochain tour">Sous VPN</span>' : ''}${p.captcha ? '<span title="Devra prouver ne pas être un robot à son prochain tour">Captcha à venir</span>' : ''}`);
+  renderTags(i, v);
 
   // Une diode par byte, à la couleur de la carte qui l'a envoyé.
   grids.get(i).show(p.dist.map((c) => ({ v: c.v, color: DIST_COLORS[c.t] })), geometry, animate);
@@ -143,15 +143,45 @@ function updateLane(i, v, animate) {
     if (animate) plugIn(chip);
   }
   const lim = $('.chip-limit', lane);
-  const limited = p.limited || v.activeEvent?.id === 'maintenance';
-  if (lim.classList.contains('on') !== limited) {
-    lim.classList.toggle('on', limited);
-    lim.innerHTML = limited ? emblemSVG('throttle') : '';
-    if (animate && limited) plugIn(lim);
+  if (lim.classList.contains('on') !== p.limited) {
+    lim.classList.toggle('on', p.limited);
+    lim.innerHTML = p.limited ? emblemSVG('throttle') : '';
+    lim.title = p.limited ? 'Débit bridé : 32 bytes maximum par tour' : '';
+    if (animate && p.limited) plugIn(lim);
   }
-  lim.title = p.limited ? 'Débit bridé : 32 bytes maximum par tour' : limited ? 'Maintenance : 32 bytes maximum par tour' : '';
-  setHTML(f(lane, 'open'), p.openHand && i !== v.you ? p.openHand.map((t) => `<span title="${name(t)}" class="cat-${CARD_TYPES[t].cat}">${esc(CARD_TYPES[t].value || name(t))}</span>`).join('') : '');
+  renderOpenHand(lane, i === v.you ? [] : p.openHand || [], done);
   $('.plate', lane).setAttribute('aria-label', `${p.name} : ${p.total} bytes sur ${v.goal}. ${st.label}. ${plural(p.handCount, 'carte')} en main, score ${p.score}.`);
+}
+
+/** Main dévoilée par une fuite. Sur téléphone, elle se répartit autour du fichier, pour ne jamais cacher ce qui bloque ce joueur. */
+function renderOpenHand(lane, hand, done) {
+  const chips = hand.map((t) => `<span title="${name(t)}" class="cat-${CARD_TYPES[t].cat}">${CARD_TYPES[t].value || `<i class="sig">${emblemSVG(t)}</i><b>${esc(name(t))}</b>`}</span>`);
+  const small = isSmall();
+  let split = 0; // les cartes d'avant cet indice passent à gauche du fichier
+  if (small && hand.length && geometry) {
+    const file = $('.file', lane);
+    const tag = f(lane, 'tags').offsetWidth;
+    file.style.setProperty('--tag', `${tag}px`);
+    const width = (t) => (CARD_TYPES[t].value ? 36 : 24);
+    let ahead = geometry.w * (1 - done) - file.offsetWidth - (done > 0.55 ? 0 : tag) - hand.reduce((sum, t) => sum + width(t), 0);
+    let behind = geometry.w * done - (done > 0.55 ? tag : 0);
+    for (; ahead < 0 && split < hand.length; split++) {
+      const w = width(hand[split]);
+      if (behind < w) break;
+      ahead += w;
+      behind -= w;
+    }
+  }
+  setHTML(f(lane, 'before'), chips.slice(0, split).join(''));
+  setHTML(f(lane, 'after'), small ? chips.slice(split).join('') : '');
+  setHTML(f(lane, 'open'), small ? '' : chips.join(''));
+}
+
+/** Étiquettes près du fichier. Avec une carte choisie, la raison pour laquelle elle ne peut pas viser ce joueur passe devant. */
+function renderTags(i, v) {
+  const p = v.players[i];
+  const why = missed[i];
+  setHTML(f(laneOf(i), 'tags'), `${why ? `<span class="why">${esc(why)}</span>` : ''}${p.connected ? '' : '<span title="Un robot joue à sa place jusqu’à son retour">Absent</span>'}${p.vpn && !why ? '<span title="Intouchable jusqu’à son prochain tour">Sous VPN</span>' : ''}${p.captcha ? '<span title="Devra prouver ne pas être un robot à son prochain tour">Captcha à venir</span>' : ''}`);
 }
 
 /** Règle graduée sérigraphiée au-dessus des barres : un trait tous les 32 bytes, un nombre tous les 128 ou 256. */
@@ -183,10 +213,10 @@ function renderContracts(v) {
       const [a, b, ok] = c.progress[i];
       return `<span class="meter ${i === v.you ? 'me' : ''} ${ok ? '' : 'lost'}" title="${esc(v.players[i].name)} : ${ok ? `${a} sur ${b}` : 'ne peut plus le remplir'}"><span class="face">${avatarSVG(v.players[i].avatar)}</span><i style="--f:${ok ? a / b : 0}"></i></span>`;
     }).join('');
-    return `<button class="contract ${done ? 'done' : ''}" data-contract="${c.id}" aria-label="Contrat ${esc(d.name)}, ${d.pts} points. ${esc(d.desc)}">
+    return `<button class="contract ${done ? (c.by === v.you ? 'done won' : 'done') : ''}" data-contract="${c.id}" aria-label="Contrat ${esc(d.name)}, ${d.pts} points. ${esc(d.desc)}">
       <span class="ct"><b>${esc(d.name)}</b><span class="pts num">+${d.pts}</span></span>
-      <span class="cd">${done ? `Rempli par ${c.by === v.you ? 'vous' : esc(v.players[c.by].name)}` : esc(d.desc)}</span>
-      ${done ? '' : `<span class="meters">${meters}</span><span class="mine-only num">${possible ? `${need === 1 ? 'À faire' : `Vous : ${mine}/${need}`}` : 'Perdu pour vous'}</span>`}
+      <span class="cd">${done ? (c.by === v.you ? `${ICONS.check}Rempli : ${d.pts} points` : `Rempli par ${esc(v.players[c.by].name)}`) : esc(d.desc)}</span>
+      ${done ? '' : `<span class="meters">${meters}</span> <span class="mine-only num ${!possible ? 'gone' : need === 1 ? 'todo' : ''}">${!possible ? 'Perdu pour vous' : need === 1 ? 'À faire' : `<i>Vous : </i>${mine}/${need}`}</span>`}
     </button>`;
   }).join(''));
 }
@@ -199,7 +229,7 @@ export function lcdMessage(v, override) {
   const ev = v.activeEvent && EVENTS[v.activeEvent.id];
   if (v.phase === 'roundOver' || v.phase === 'matchOver') {
     const w = v.roundResult?.winner;
-    lcd.show(w == null ? ['FIN DE MANCHE', 'PLUS DE CARTES'] : ['FICHIER ENVOYÉ', w === v.you ? 'BRAVO !' : v.players[w].name.toUpperCase()], w === v.you ? 'good' : 'info');
+    lcd.show(w == null ? ['FIN DE MANCHE', 'SANS GAGNANT'] : ['FICHIER ENVOYÉ', w === v.you ? 'BRAVO !' : v.players[w].name.toUpperCase()], w === v.you ? 'good' : 'info');
     return;
   }
   if (v.phase === 'captcha') { lcd.show(['TEST ANTI-ROBOT', who === me ? 'À VOUS DE PROUVER' : who.name.toUpperCase()], 'alert'); return; }
@@ -213,6 +243,8 @@ export function lcdMessage(v, override) {
   lcd.show([who.name.length > 11 ? who.name.toUpperCase() : `TOUR DE ${who.name.toUpperCase()}`, ev ? ev.led : `RESTE ${v.goal - who.total} BYTES`], 'info');
 }
 
+/** Téléphone, debout ou couché. */
+const isSmall = () => innerWidth <= 700 || innerHeight <= 480;
 let fitted = ''; // dernière taille d'écran pour laquelle le bandeau du haut a été réglé
 
 /** Taille des diodes et du fichier : elles suivent la place des lignes, et tout le reste du dessin en découle. */
@@ -223,16 +255,16 @@ function measure(goal) {
   const track = $('#track');
   if (!track.clientWidth) return;
   const n = lanes().length;
-  // Téléphone court : la règle s'efface d'abord, puis les contrats (ils restent dans les scores), pour que chaque ligne garde 52 px.
+  // Téléphone court : la règle s'efface d'abord, puis les contrats (ils restent dans les scores), pour que chaque ligne garde 50 px.
   const size = `${innerWidth}x${innerHeight}:${n}`;
   if (size !== fitted) {
     fitted = size;
     for (const level of ['full', 'labels', 'lcd']) {
       screen.dataset.strip = level;
-      if (track.clientHeight >= n * 52) break;
+      if (track.clientHeight >= n * 50) break;
     }
   }
-  const small = innerWidth <= 700 || innerHeight <= 480;
+  const small = isSmall();
   track.classList.toggle('flat', innerWidth <= 700 && innerHeight > 480 && track.clientHeight < n * 50);
   const css = getComputedStyle(bus);
   const room = bus.clientWidth - parseFloat(css.getPropertyValue('--x0')) - parseFloat(css.getPropertyValue('--x1'));
@@ -254,6 +286,7 @@ export function renderTable(v, animate = true) {
   build(v);
   $('#screen-game').dataset.board = (v.round - 1) % 5;
   $('#screen-game').style.setProperty('--n', v.players.length);
+  $('.cpu b').textContent = v.goal;
   measure(v.goal);
   v.players.forEach((_, i) => updateLane(i, v, animate));
   renderRuler(v);
@@ -263,12 +296,15 @@ export function renderTable(v, animate = true) {
 
 export function resetTable() { builtFor = ''; $('#track').innerHTML = ''; $('#ruler').dataset.k = ''; }
 
+/** Temps restant (en ligne). Il se calcule sur l'heure de réception : redessiner la table ne le remplit pas à nouveau. */
 function renderTimer(v) {
   $$('#track .timer').forEach((t) => { t.classList.remove('on'); });
-  if (v.turnLeft == null || !v.turnTime) return;
+  const left = timeLeft(v);
+  S.deadline = left != null && v.current === v.you ? performance.now() + left : null;
+  if (left == null) return;
   const t = $('.timer', laneOf(v.current));
   t.style.setProperty('--total', `${v.turnTime}ms`);
-  t.style.setProperty('--spent', `${v.turnLeft - v.turnTime}ms`);
+  t.style.setProperty('--spent', `${left - v.turnTime}ms`);
   void t.offsetWidth;
   t.classList.add('on');
 }
@@ -276,14 +312,18 @@ function renderTimer(v) {
 /** Lignes que la carte sélectionnée peut viser. */
 export function renderTargets(card) {
   const v = S.view;
+  missed = (card && isMyTurn(v) && !v.mustDraw && card.misses) || {};
   lanes().forEach((lane) => {
     const i = Number(lane.dataset.seat);
-    const on = !!card && isMyTurn(v) && !v.mustDraw && card.targets.includes(i);
+    renderTags(i, v);
+    $('.plate', lane).tabIndex = 0;
+    const on = !!card && isMyTurn(v) && !v.mustDraw && (card.hits || card.targets).includes(i);
     const hostile = on && i !== v.you;
     lane.classList.toggle('target', on);
     lane.classList.toggle('hostile', hostile);
     if (on) {
       lane.tabIndex = 0;
+      $('.plate', lane).tabIndex = -1; // toute la ligne devient le bouton
       lane.setAttribute('role', 'button');
       lane.setAttribute('aria-label', hostile ? `Viser ${v.players[i].name}` : 'Jouer la carte pour vous');
     } else { lane.removeAttribute('tabindex'); lane.removeAttribute('role'); lane.removeAttribute('aria-label'); }

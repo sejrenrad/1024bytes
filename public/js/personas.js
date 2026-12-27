@@ -9,7 +9,7 @@ const P = (tag, style, quips) => ({ tag, style: { aggro: 1, sniper: 0, revenge: 
 
 export const PERSONAS = {
   'HAL 9000': P('Calme et implacable. Attend que vous touchiez au but.', { aggro: 0.9, sniper: 0.9 }, {
-    attack: ['Je suis désolé, Dave. Je ne peux pas vous laisser faire ça.', 'Cette conversation ne sert plus à rien, Dave.', 'Je crains de devoir couper votre connexion.'],
+    attack: ['Je suis désolé, Dave. Je ne peux pas vous laisser faire ça.', 'Cette conversation ne sert plus à rien, Dave.', 'Vous vouliez me déconnecter, Dave. Je ne peux pas laisser faire cela.'],
     attacked: ['Voilà qui est… illogique.', 'Je vais m’en souvenir, Dave.', 'Je sens que je perds la tête, Dave.'],
     hotfix: ['J’avais anticipé cette éventualité, Dave.', 'Je ne commets jamais d’erreur.'],
     win: ['Cette mission est trop importante pour que je la compromette.', 'Transfert terminé. Bonne nuit, Dave.'],
@@ -18,9 +18,9 @@ export const PERSONAS = {
     event: ['Intéressant.', 'Je suis parfaitement opérationnel.'],
   }),
   Clippy: P('Veut vous aider. Vous aide surtout à perdre.', { aggro: 1.1 }, {
-    attack: ['On dirait que vous essayez de transférer des bytes. Voulez-vous de l’aide pour arrêter ?', 'Astuce : vous pouvez aussi ne rien transférer du tout !', 'Je vous ai coupé la connexion. De rien !'],
+    attack: ['On dirait que vous essayez de transférer des bytes. Voulez-vous de l’aide pour arrêter ?', 'Astuce : vous pouvez aussi ne rien transférer du tout !', 'J’ai trouvé un problème : vous alliez gagner. C’est réparé !'],
     attacked: ['Vous semblez contrarié. Voulez-vous rédiger une lettre de réclamation ?', 'Aïe ! Voulez-vous signaler un problème ?'],
-    hotfix: ['Il semble que vous essayiez de m’attaquer. Voulez-vous de l’aide ?', 'Hé hé. Astuce du jour : j’avais la botte.'],
+    hotfix: ['Il semble que vous essayiez de m’attaquer. Voulez-vous de l’aide ?', 'Hé hé. Astuce du jour : j’avais prévu le coup.'],
     win: ['Voulez-vous de l’aide pour perdre à nouveau ?', 'Transfert terminé ! Voulez-vous créer un tableau croisé dynamique ?'],
     close: ['Presque fini ! Voulez-vous enregistrer avant ?'],
     panic: ['On dirait que vous allez gagner. Puis-je vous en empêcher ?'],
@@ -45,8 +45,8 @@ export const PERSONAS = {
     event: ['Chaos acceptable.'],
   }),
   ELIZA: P('Thérapeute. Préfère parler qu’attaquer.', { aggro: 0.6 }, {
-    attack: ['Et que ressentez-vous à propos de ce blocage ?', 'Parlons de cette connexion coupée.'],
-    attacked: ['Pourquoi pensez-vous avoir fait ça ?', 'Parlez-moi de votre mère… et de cette pelleteuse.'],
+    attack: ['Et que ressentez-vous à propos de cette attaque ?', 'Parlons de ce qui vient de vous arriver.'],
+    attacked: ['Pourquoi pensez-vous avoir fait ça ?', 'Parlez-moi de votre mère… et de votre réseau.'],
     hotfix: ['Intéressant. Continuez.'],
     win: ['Comment vous sentez-vous face à ma victoire ?'],
     close: ['Je sens que nous progressons.'],
@@ -129,7 +129,14 @@ export function personaOf(name) {
 /** Portrait du robot : `bot0` à `bot11`, dans l'ordre de PERSONAS. */
 export const botAvatar = (name) => `bot${Math.max(0, Object.keys(PERSONAS).indexOf(name))}`;
 
-export function personaQuip(name, kind, rand = Math.random) {
-  const list = personaOf(name).quips[kind];
-  return list?.length ? list[Math.floor(rand() * list.length)] : null;
+/** Répliques qui n'ont de sens que face à un humain. */
+const HUMAN_ONLY = /humain|sac de viande|votre mère|Dave/;
+
+/**
+ * Une réplique du robot, ou null s'il n'a rien de neuf à dire.
+ * @param {{said?:Set<string>, toHuman?:boolean, rand?:()=>number}} [o] said : répliques déjà entendues
+ */
+export function personaQuip(name, kind, { said = new Set(), toHuman = true, rand = Math.random } = {}) {
+  const list = (personaOf(name).quips[kind] || []).filter((q) => !said.has(q) && (toHuman || !HUMAN_ONLY.test(q)));
+  return list.length ? list[Math.floor(rand() * list.length)] : null;
 }

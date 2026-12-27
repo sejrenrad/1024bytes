@@ -16,9 +16,11 @@ Hébergez `server.js` là où Node tourne et partagez son adresse. Derrière un 
 
 Le serveur fait autorité : un client ne reçoit que sa propre main et ce qui est public à la table.
 
+Un joueur qui perd la connexion garde sa place, et un robot joue pour lui jusqu'à son retour. Si l'hôte s'absente plus de 20 secondes, un autre joueur prend son rôle ; celui qui a créé le salon le retrouve en revenant. Un salon vide dure 30 minutes.
+
 ## Le tester
 
-`npm test` vérifie les règles une par une, joue des parties en ligne contre un vrai serveur, et fait s'affronter des robots en contrôlant après chaque coup qu'aucune carte ne se perd ni ne se duplique.
+`npm test` vérifie les règles une par une, les tours et le chrono d'une partie, joue en ligne contre un vrai serveur, et fait s'affronter des robots en contrôlant après chaque coup qu'aucune carte ne se perd ni ne se duplique.
 
 `node test/levels.js` mesure l'écart entre les niveaux de robots, et `node test/hotline.js` fait de même pour la hotline. Pour la mise au point, `/?speed=0.1` accélère les robots en solo.
 
@@ -34,7 +36,7 @@ Le site et les README montrent des images du vrai jeu, dans des manches prépar�
 
 À chaque envoi sur `main`, GitHub Actions ([`build.yml`](../../.github/workflows/build.yml)) lance les tests, imprime les cartes dans un PDF, prend les images et met le site à jour. Le site est une page de présentation en anglais et en français (`site/`), avec le jeu en solo dans `play/`. `node tools/site.mjs` l'assemble dans `_site/` ; il n'est mis en ligne que si le dépôt est public.
 
-Pour publier une mise à jour, augmentez `version` dans `package.json` et `package-lock.json`. Le workflow publie tout seul la nouvelle version, avec le PDF. Ses notes sont le message du commit qui a changé la version.
+Pour publier une mise à jour, augmentez `version` dans `package.json` et `package-lock.json`. Le jeu l'y lit, et l'affiche dans ses réglages et à la fin de ses règles. Le workflow publie tout seul la nouvelle version, avec le PDF. Ses notes sont le message du commit qui a changé la version.
 
 Les parties en solo sont sauvegardées dans le navigateur. Si le format d'une sauvegarde change, augmentez `SAVE_VERSION` dans `public/js/session.js` et convertissez l'ancien format au même endroit, pour que personne ne perde sa partie.
 
@@ -43,12 +45,12 @@ Les parties en solo sont sauvegardées dans le navigateur. Si le format d'une sa
 ```
 server.js              fichiers statiques et salons WebSocket
 public/
-  js/cards.js          les 128 cartes                      ┐
+  js/cards.js          les 123 cartes                      ┐
   js/engine.js         les règles, état en JSON pur        │
   js/contracts.js      les contrats                        │ partagés par
   js/events.js         les événements réseau               │ le navigateur
   js/files.js          les fichiers à envoyer              │ et le serveur
-  js/bot.js            les robots et les conseils          │
+  js/bot.js            les robots                          │
   js/personas.js       leurs caractères et leurs répliques │
   js/commentary.js     le commentateur                     │
   js/host.js           mène la partie : tours, chrono      ┘

@@ -3,6 +3,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,7 +14,7 @@ const PORT = 20000 + Math.floor(Math.random() * 20000);
 let server;
 
 before(async () => {
-  server = spawn(process.execPath, ['server.js'], { cwd: ROOT, env: { ...process.env, PORT: String(PORT) }, stdio: ['ignore', 'pipe', 'inherit'] });
+  server = spawn(process.execPath, ['server.js'], { cwd: ROOT, env: { ...process.env, PORT: String(PORT), HOST_GRACE: '300' }, stdio: ['ignore', 'pipe', 'inherit'] });
   await new Promise((resolve, reject) => {
     server.stdout.on('data', (d) => String(d).includes(String(PORT)) && resolve());
     server.once('exit', (code) => reject(new Error(`Le serveur s'est arrêté (${code})`)));
@@ -96,8 +97,18 @@ test('les fichiers du jeu sont servis avec le bon type', async () => {
   }
 });
 
+test('le numéro de version est celui de package.json, écrit partout pareil', async () => {
+  const read = (name) => JSON.parse(readFileSync(new URL(`../${name}`, import.meta.url), 'utf8'));
+  const { version } = read('package.json');
+  assert.match(version, /^\d+\.\d+\.\d+$/);
+  assert.deepEqual(JSON.parse((await get('/version.json')).body), { version });
+  const lock = read('package-lock.json');
+  assert.equal(lock.version, version);
+  assert.equal(lock.packages[''].version, version);
+});
+
 test('une adresse mal formée ou hors du dossier public ne casse rien', async () => {
-  for (const p of ['/%E0%A4%A', '//']) assert.equal((await get(p)).status, 400, p);
+  for (const p of ['/%E0%A4%A', '//', '/%00', '/js/%00.js']) assert.equal((await get(p)).status, 400, p);
   for (const p of ['/../server.js', '/..%2fserver.js', '/%2e%2e/package.json']) {
     const res = await get(p);
     assert.ok(!res.body.includes('WebSocketServer') && !res.body.includes('"dependencies"'), `${p} sort du dossier public`);
@@ -106,9 +117,9 @@ test('une adresse mal formée ou hors du dossier public ne casse rien', async ()
 });
 
 test('salon : réglages réservés à l’hôte, code inconnu refusé', async () => {
-  const { host, guest } = await lobby({ targetScore: 2500, hacker: true, bonding: false, contracts: false, copilot: false });
-  assert.deepEqual((({ targetScore, hacker, bonding, contracts, copilot }) => ({ targetScore, hacker, bonding, contracts, copilot }))(host.room.settings),
-    { targetScore: 2500, hacker: true, bonding: false, contracts: false, copilot: false });
+  const { host, guest } = await lobby({ targetScore: 2500, hacker: true, bonding: false, contracts: false, hotline: false });
+  assert.deepEqual((({ targetScore, hacker, bonding, contracts, hotline }) => ({ targetScore, hacker, bonding, contracts, hotline }))(host.room.settings),
+    { targetScore: 2500, hacker: true, bonding: false, contracts: false, hotline: false });
   guest.send({ t: 'settings', settings: { hacker: false } });
   host.send({ t: 'settings', settings: { bonding: true, targetScore: 123 } });
   await guest.until((c) => c.room.settings.bonding, 'règle rallumée');
@@ -119,6 +130,118 @@ test('salon : réglages réservés à l’hôte, code inconnu refusé', async ()
   lost.send({ t: 'join', code: 'ZZZZ', name: 'X' });
   await lost.until((c) => c.inbox.some((m) => m.t === 'error' && /introuvable/.test(m.message)), 'message d’erreur');
   [host, guest, lost].forEach((c) => c.close());
+});
+
+test('aucun message d’un client n’arrête le serveur', async () => {
+  const wait = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
+  const raw = async (write) => {
+    const ws = new WebSocket(`ws://localhost:${PORT}/ws`);
+    ws.on('error', () => {});
+    await new Promise((ok) => { ws.on('open', ok); });
+    write(ws);
+    await wait(120);
+    ws.terminate();
+  };
+  const said = [
+    '', '{', 'null', '[]', '42', '{"t":5}', '{"t":"action"}', '{"t":"create"}',
+    '{"t":"hello","clientId":{"toString":1}}',
+    `{"t":"hello","clientId":${'['.repeat(7000)}${']'.repeat(7000)}}`,
+    `{"t":"hello","clientId":"${'x'.repeat(17 * 1024)}"}`,
+  ];
+  await Promise.all([
+    ...said.map((m) => raw((ws) => ws.send(m))),
+    raw((ws) => ws._socket.write(Buffer.from([0x81, 0x82, 0, 0, 0, 0, 0xff, 0xfe]))), // texte qui n'est pas de l'UTF-8
+    raw((ws) => ws._socket.write(Buffer.from([0xf1, 0x80, 0, 0, 0, 0]))), // trame interdite
+    raw((ws) => { // des réglages, un nom et des coups qui n'ont aucun sens, une fois dans un salon
+      for (const m of [{ t: 'hello', clientId: 'tordu' }, { t: 'create', name: { a: 1 }, avatar: [], settings: { target: {}, bonding: 'oui' } }, { t: 'profile', name: [1] }, { t: 'start' },
+        { t: 'action', action: 7 }, { t: 'action', action: { type: 'play', cardId: {}, target: [] } }, { t: 'emote', text: { x: 1 } }, { t: 'settings', settings: 3 }]) ws.send(JSON.stringify(m));
+    }),
+  ]);
+  assert.equal((await get('/healthz')).status, 200, 'le serveur tourne toujours');
+});
+
+test('l’hôte part : un autre joueur prend la suite, et l’ancien peut revenir', async () => {
+  const { host, guest } = await lobby({ targetScore: 0, turnTimer: 0 });
+  const { code } = host.room;
+  host.close(); // onglet fermé
+  await guest.until((c) => c.room.hostId === c.you, 'le rôle d’hôte');
+  guest.send({ t: 'start' });
+  await guest.until((c) => c.view, 'la partie');
+  const back = new Client(host.id);
+  await back.until((c) => c.inbox.some((m) => m.t === 'welcome'), 'bienvenue');
+  back.send({ t: 'join', code, name: 'Hôte' });
+  await back.until((c) => c.room?.status === 'playing' || c.inbox.some((m) => m.t === 'error'), 'réponse');
+  back.close();
+  guest.send({ t: 'leave' });
+  await guest.until((c) => c.inbox.some((m) => m.t === 'left'), 'départ');
+  const again = new Client(guest.id);
+  await again.until((c) => c.inbox.some((m) => m.t === 'welcome'), 'bienvenue');
+  again.send({ t: 'join', code, name: 'Invité' });
+  await again.until((c) => c.view, 'sa place l’attendait');
+  [guest, again].forEach((c) => c.close());
+});
+
+/** Une connexion de plus pour un joueur déjà connu : même identité, page rechargée ou autre onglet. */
+async function again(id, code) {
+  const c = new Client(id, code);
+  await c.until((x) => x.room, 'retour au salon');
+  return c;
+}
+
+test('l’hôte s’absente le temps d’inviter : il garde son rôle, ou le retrouve en revenant', async () => {
+  const { host, guest } = await lobby({});
+  const { code } = host.room;
+  host.close();
+  await guest.until((c) => c.room.seats[0].connected === false, 'hôte absent');
+  const friend = new Client(`ami-${Math.random()}`);
+  await friend.until((c) => c.inbox.some((m) => m.t === 'welcome'), 'bienvenue');
+  friend.send({ t: 'join', code, name: 'Ami' });
+  await friend.until((c) => c.room, 'assis');
+  assert.equal(friend.room.hostId, host.you, 'une arrivée ne prend pas le rôle d’un hôte qui vient de partir');
+  await guest.until((c) => c.room.hostId === c.you, 'passé le délai, le rôle change de main');
+  const back = await again(host.id, code);
+  await guest.until((c) => c.room.hostId === back.you, 'le créateur le retrouve');
+  assert.equal(back.room.hostId, back.you);
+  [guest, friend, back].forEach((c) => c.close());
+});
+
+test('retirer un absent libère sa place sans l’exclure ; un ancien onglet ne retire pas le nouveau', async () => {
+  const { host, guest } = await lobby({});
+  const { code } = host.room;
+  guest.close();
+  await host.until((c) => c.room.seats.some((s) => s.id === guest.you && !s.connected), 'invité absent');
+  host.send({ t: 'removeSeat', seatId: guest.you });
+  await host.until((c) => !c.room.seats.some((s) => s.id === guest.you), 'place libre');
+  const back = new Client(guest.id);
+  await back.until((c) => c.inbox.some((m) => m.t === 'welcome'), 'bienvenue');
+  back.send({ t: 'join', code, name: 'Invité' });
+  await back.until((c) => c.room, 'il revient');
+  // Le même joueur ouvre un second onglet ; le premier, prévenu, dit au revoir avant d'être fermé.
+  back.ws.on('message', (raw) => { if (JSON.parse(raw).t === 'kicked') back.send({ t: 'leave' }); });
+  const tab = await again(guest.id, code);
+  await new Promise((r) => { setTimeout(r, 150); });
+  assert.ok(host.room.seats.some((s) => s.id === tab.you && s.connected), 'le second onglet garde la place');
+  [host, tab].forEach((c) => c.close());
+});
+
+test('le lien d’invitation dit qui invite ; deux joueurs n’ont jamais le même nom ; un exclu ne revient pas', async () => {
+  const { host, guest } = await lobby({});
+  const { code } = host.room;
+  assert.deepEqual(JSON.parse((await get(`/salon/${code.toLowerCase()}`)).body), { code, open: true, host: 'Hôte', players: ['Hôte', 'Invité'] });
+  assert.equal(JSON.parse((await get('/salon/ZZZZ')).body), null);
+  const twin = new Client(`jumeau-${Math.random()}`);
+  await twin.until((c) => c.inbox.some((m) => m.t === 'welcome'), 'bienvenue');
+  twin.send({ t: 'join', code, name: 'Hôte' });
+  await twin.until((c) => c.room, 'assis');
+  const seat = twin.room.seats.find((s) => s.id === twin.you);
+  assert.equal(seat.name, 'Hôte 2');
+  host.send({ t: 'removeSeat', seatId: twin.you });
+  await twin.until((c) => c.inbox.some((m) => m.t === 'kicked'), 'exclusion');
+  twin.send({ t: 'join', code, name: 'Hôte' });
+  await twin.until((c) => c.inbox.some((m) => m.t === 'error' && /retiré/.test(m.message)), 'refus');
+  twin.send({ t: 'ping' });
+  await twin.until((c) => c.inbox.some((m) => m.t === 'pong'), 'signe de vie');
+  [host, guest, twin].forEach((c) => c.close());
 });
 
 test('une manche entière à deux, avec coupure et reconnexion', async () => {
@@ -163,7 +286,7 @@ test('une manche entière à deux, avec coupure et reconnexion', async () => {
   players.forEach((c) => c.close());
 });
 
-test('un robot joue en ligne, et le conseil n’arrive qu’à son tour', async () => {
+test('un robot joue en ligne', async () => {
   const host = new Client('solo-en-ligne');
   await host.until((c) => c.inbox.some((m) => m.t === 'welcome'), 'bienvenue');
   host.send({ t: 'create', name: 'Hôte', settings: { targetScore: 0, turnTimer: 0 } });
@@ -172,8 +295,6 @@ test('un robot joue en ligne, et le conseil n’arrive qu’à son tour', async 
   await host.until((c) => c.view?.current === 0, 'mon tour', 15000);
   host.send({ t: 'action', action: { type: 'draw' } });
   await host.until((c) => c.view.current === 0 && !c.view.mustDraw, 'carte piochée');
-  host.send({ t: 'advice' });
-  await host.until((c) => c.inbox.some((m) => m.t === 'advice' && m.why), 'conseil', 8000);
   while (host.view.current === 0) { // une botte fait rejouer
     const mark = host.inbox.length;
     host.send(move(host.view));

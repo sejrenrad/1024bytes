@@ -34,7 +34,7 @@ const ART = [
 const CAST = [
   ['Le 486', 'Bouton turbo enfoncé.', '#bcd6ea'], ['Minitel', 'Tapez 3615 BYTES.', '#cfe0d2'],
   ['Tout-en-un 84', 'Dit bonjour au démarrage.', '#f6c3a6'], ['8 bits', 'Chargement de la cassette…', '#bfe3df'],
-  ['Portable', '94 onglets, 3 % de batterie.', '#d8cff0'], ['Tour RGB', 'Plus elle brille, plus elle va vite.', '#f3dc9b'],
+  ['Portable', '94 onglets, 3 % de batterie.', '#d8cff0'], ['Tour RGB', 'Plus elle brille, plus elle va vite.', '#f3dc9b'],
   ['Framboise', 'Fait tourner toute la maison.', '#f6cfd9'], ['Console de poche', 'Quatre piles, zéro réseau.', '#a9d7e4'],
 ];
 

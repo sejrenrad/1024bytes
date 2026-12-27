@@ -15,6 +15,10 @@ const solo = page.replace('<html lang="fr">', '<html lang="fr" data-edition="sol
 if (solo === page) throw new Error('index.html : balise <html lang="fr"> introuvable');
 writeFileSync(index, solo);
 
+// Le numéro de version, que le jeu affiche dans ses réglages et dans ses règles.
+const { version } = JSON.parse(readFileSync(new URL('package.json', root), 'utf8'));
+writeFileSync(new URL('play/version.json', site), JSON.stringify({ version }));
+
 // Une image manquante arrête tout : la page et les README la montrent.
 const shots = new URL('screenshots/', root);
 const shown = [...readFileSync(new URL('site/index.html', root), 'utf8').matchAll(/src="screenshots\/([^"]+)"/g)].map((m) => m[1]);

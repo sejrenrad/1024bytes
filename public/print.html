@@ -21,15 +21,15 @@
   .cards { display: grid; grid-template-columns: repeat(3, 63mm); grid-auto-rows: 88.2mm; align-content: start; }
   .cards .card-svg { width: 63mm; height: 88.2mm; }
   .cards > div { outline: .15mm solid #c3cac8; }
-  .memo { font-size: 11.8pt; }
-  .memo h2 { margin: 5.5mm 0 2.4mm; font-size: 16pt; font-weight: 850; }
+  .memo { font-size: 11.4pt; }
+  .memo h2 { margin: 4.4mm 0 1.8mm; font-size: 16pt; font-weight: 850; }
   .memo > h2:first-child { margin-top: 0; font-size: 25pt; }
   .memo table { width: 100%; border-collapse: collapse; }
-  .memo th, .memo td { padding: 1.35mm 3mm 1.35mm 0; border-top: .2mm solid var(--edge); text-align: left; vertical-align: middle; font-weight: 600; }
+  .memo th, .memo td { padding: 1.05mm 3mm 1.05mm 0; border-top: .2mm solid var(--edge); text-align: left; vertical-align: middle; font-weight: 600; }
   .memo th { font-weight: 700; color: var(--ink-2); border: 0; }
   .memo td span { display: flex; align-items: center; gap: 2.5mm; }
   .memo td span svg { width: 9.5mm; flex: none; }
-  .memo li { margin: 1mm 0; }
+  .memo li { margin: .8mm 0; }
   .memo ol, .memo ul { padding-left: 6mm; }
   .memo .pts td:last-child { text-align: right; font-weight: 800; white-space: nowrap; }
   .memo .two { display: grid; grid-template-columns: 60mm 1fr; gap: 0 7mm; }
@@ -79,6 +79,7 @@
       <li>Un ALLOW ouvre la connexion, puis des Transferts jusqu’à 1024 bytes tout rond. À quatre : 768.</li>
       <li>Une botte protège toute la manche et fait rejouer. Sortie de la main contre une attaque, c’est un Hotfix.</li>
       <li>Deux Transferts identiques, sauf la Fibre, peuvent partir ensemble. Deux Fibres au maximum par manche.</li>
+      <li>Pour aller plus vite : chacun commence avec un ALLOW, réparer rouvre aussitôt la connexion, et la dernière carte peut dépasser l’objectif.</li>
     </ol>
     <h2>Attaques et parades</h2>
     <table><tr><th>Attaque</th><th>Parade</th><th>Botte</th></tr>${Object.values(FAMILIES).map((f) => `<tr>${[f.hazard, f.remedy, f.safety].map((t) => `<td><span>${emblemSVG(t)}${N(t)}</span></td>`).join('')}</tr>`).join('')}</table>
@@ -86,7 +87,7 @@
       ['Chaque byte transféré', 1], ['Chaque botte', SCORING.safety], ['Les quatre bottes', SCORING.allSafeties], ['Chaque Hotfix', SCORING.coupFourre],
       ['Transfert terminé', SCORING.tripCompleted], ['Sans carte Fibre', SCORING.safeTrip], ['Pioche épuisée', SCORING.delayedAction], ['Adversaires à zéro', SCORING.shutout], ['Overclocking réussi', SCORING.extension],
     ].map(([l, p]) => `<tr><td>${l}</td><td>+${p}</td></tr>`).join('')}</table></div>
-    <div><h2>Contrats, deux par manche</h2><table class="pts">${Object.values(CONTRACTS).map((c) => `<tr><td>${c.name}</td><td class="goal">${c.desc}</td><td>+${c.pts}</td></tr>`).join('')}</table></div></div>
+    <div><h2>Contrats, deux à la fois</h2><table class="pts">${Object.values(CONTRACTS).map((c) => `<tr><td>${c.name}</td><td class="goal">${c.desc}</td><td>+${c.pts}</td></tr>`).join('')}</table></div></div>
   </section>`;
 
   // Les cartes Hack ne portent pas leur effet : sans cette page, le jeu imprimé serait injouable avec elles.

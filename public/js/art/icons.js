@@ -3,14 +3,12 @@
 const i = (d, extra = '') => `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}${extra}</svg>`;
 
 export const ICONS = {
-  help: i('<circle cx="12" cy="12" r="9"/><path d="M9.4 9.2a2.7 2.7 0 0 1 5.2 1c0 1.8-2.6 2.4-2.6 4"/><path d="M12 17.4v.01"/>'),
   log: i('<path d="M8 6h12M8 12h12M8 18h12M4 6v.01M4 12v.01M4 18v.01"/>'),
   sound: i('<path d="M11 5 6.5 9H3v6h3.5L11 19Z"/><path d="M15 9.2a4 4 0 0 1 0 5.6M18 6.4a8 8 0 0 1 0 11.2"/>'),
   mute: i('<path d="M11 5 6.5 9H3v6h3.5L11 19Z"/><path d="m16 9.5 5 5M21 9.5l-5 5"/>'),
   exit: i('<path d="M9 20H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h4M15 8l4 4-4 4M19 12H9"/>'),
   chat: i('<path d="M20 11.5a7.5 7.5 0 0 1-11 6.6L4 19.5l1.4-4.6A7.5 7.5 0 1 1 20 11.5Z"/><path d="M9.5 10v.01M15 10v.01M9.6 13.4c1.4 1.4 3.6 1.4 5 0"/>'),
   sort: i('<path d="M4 7h10M4 12h7M4 17h4M18 5v14M15 16l3 3 3-3"/>'),
-  bulb: i('<path d="M9.5 18h5M10 21h4M8.7 15.2A6 6 0 1 1 15.3 15.200C14.6 15.7 14.5 16.5 14.5 18h-5c0-1.5-.1-2.3-.8-2.800Z"/>'),
   phone: i('<path d="M5 4h4l1.6 4.4-2.2 1.600a11 11 0 0 0 5.6 5.600l1.6-2.200L20 15v4a1 1 0 0 1-1 1A15 15 0 0 1 4 5a1 1 0 0 1 1-1Z"/>'),
   pass: i('<path d="M5 6v12l8-6ZM17 6v12"/>'),
   trash: i('<path d="M4 7h16M9.5 7V4.500h5V7M6.5 7l.8 12.500h9.400L17.5 7M10 11v5M14 11v5"/>'),
@@ -36,6 +34,5 @@ export const ICONS = {
   bolt: i('<path d="M13.5 3 5 13.5h6L10.5 21 19 10.5h-6z"/>'),
   dice: i('<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8.5 8.500v.01M15.5 8.500v.01M12 12v.01M8.5 15.500v.01M15.5 15.500v.01"/>'),
   bond: i('<path d="M4 8h9M4 16h9M10 5l3 3-3 3M10 13l3 3-3 3M17 5v14M21 5v14"/>'),
-  shield: i('<path d="M12 3 5 5.500V11c0 4.6 2.9 8 7 10 4.1-2 7-5.4 7-10V5.500Z"/>'),
   eye: i('<path d="M2.5 12C4.6 8 8 6 12 6s7.4 2 9.5 6c-2.1 4-5.5 6-9.5 6s-7.4-2-9.5-6Z"/><circle cx="12" cy="12" r="2.8"/>'),
 };

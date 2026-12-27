@@ -13,13 +13,13 @@ export const PERKS = {
     "short": "Démarre connecté",
     "desc": "Un ALLOW déjà posé dès le début."
   },
-  "bytes32": {
-    "short": "+32 bytes",
-    "desc": "32 bytes déjà transférés dès le début."
+  "bytes": {
+    "short": "+64 bytes",
+    "desc": "64 bytes déjà transférés dès le début."
   },
   "throttle": {
     "short": "Adversaires bridés",
-    "desc": "Tous les adversaires démarrent sous Throttle."
+    "desc": "Tous les adversaires passent leurs trois premiers tours sous Throttle."
   }
 };
 
@@ -97,7 +97,7 @@ export const FILES = {
     ],
   },
   tetris: {
-    name: "tetris.exe", rarity: 'commun', perk: 'bytes32', app: "Tetris", fx: 'drop',
+    name: "tetris.exe", rarity: 'commun', perk: 'bytes', app: "Tetris", fx: 'drop',
     caption: "Ligne complète ! Les blocs, c’est la vie.",
     melody: [659, 494, 523, 587, 523, 494, 440],
     pal: {"c": "#2ee6d6", "y": "#f2d03b", "p": "#b28dff", "r": "#ff4d5e", "g": "#39d98a", "o": "#ff8a3d", "b": "#4da3ff"},
@@ -121,7 +121,7 @@ export const FILES = {
     ],
   },
   skull: {
-    name: "doom.wad", rarity: 'rare', perk: 'bytes32', app: "It runs DOOM", fx: 'shake',
+    name: "doom.wad", rarity: 'rare', perk: 'bytes', app: "It runs DOOM", fx: 'shake',
     caption: "Oui, même votre grille-pain fait tourner DOOM.",
     melody: [196, 196, 392, 196, 196, 349, 196, 196, 330],
     pal: {"k": "#1d1d24", "w": "#e8e2d0", "r": "#ff2d3d", "s": "#b8b09a"},

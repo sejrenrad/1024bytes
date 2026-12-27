@@ -9,10 +9,10 @@ import { ICONS } from '../art/icons.js';
 import { BOT_LEVELS } from '../bot.js';
 import { PERSONAS, personaOf, botAvatar } from '../personas.js';
 import { sfx } from '../audio.js';
-import { profile } from './home.js';
+import { openRules } from './help.js';
 
 const NAMES = Object.keys(PERSONAS);
-const LEVELS = Object.entries(BOT_LEVELS).map(([k, l]) => [k, l.label]);
+const LEVELS = Object.entries(BOT_LEVELS).map(([k, l]) => [k, l.label, l.hint]);
 const oneOf = (list, v, d) => (list.some(([x]) => x === v) ? v : d);
 
 // Réglages du solo, repris de la version 1 quand ils existent.
@@ -31,7 +31,7 @@ let fineOpen = false;
 
 const frame = (title, main, foot) => `
   <header class="setup-top"><div class="board" aria-hidden="true"></div>
-    <button class="round" data-act="back" aria-label="Retour à l’accueil">${ICONS.left}</button><h1>${title}</h1></header>
+    <button class="round" data-act="back" aria-label="Retour à l’accueil">${ICONS.left}</button><h1>${title}</h1><button class="btn btn-s" data-act="rules">${ICONS.book}Règles</button></header>
   <main class="setup-main"><div class="setup-cols">${main}</div></main>
   <footer class="setup-foot">${foot}</footer>`;
 
@@ -84,6 +84,7 @@ export function renderSolo({ onBack, onStart }) {
     if (!b || b.disabled) return;
     const act = b.dataset.act;
     if (act === 'back') { onBack(); return; }
+    if (act === 'rules') { openRules(); return; }
     if (act === 'start') { onStart(); return; }
     sfx('select');
     if (act === 'remove') solo.rivals.splice(Number(b.dataset.i), 1);
@@ -103,11 +104,12 @@ export function renderSolo({ onBack, onStart }) {
 
 // ------------------------------------------------------------------ salon en ligne
 
-let profileSynced = false;
+let shown = null; // code du salon affiché
 
-export function renderLobby(room, youId, { send, onLeave }) {
+export function renderLobby(room, youId, { send, onLeave, offline }) {
   const root = $('#setup');
-  const scroll = $('.setup-main', root)?.scrollTop || 0;
+  const scroll = shown === room.code ? $('.setup-main', root)?.scrollTop || 0 : 0; // un nouveau salon s'ouvre sur son code
+  shown = room.code;
   const isHost = room.hostId === youId;
   const st = room.settings;
   const link = `${location.origin}${location.pathname}?join=${room.code}`;
@@ -132,8 +134,8 @@ export function renderLobby(room, youId, { send, onLeave }) {
       <ul class="rivals">${seats.join('')}</ul>
     </section>
     <section class="setup-col" id="rulesForm"></section>`,
-  `<p>${ready ? summary(st, room.seats.length) : 'Il faut au moins 2 joueurs : invitez quelqu’un ou ajoutez un robot.'}</p>${isHost
-    ? `<button class="btn btn-go btn-lg" data-act="start" ${ready ? '' : 'disabled'}>Lancer la partie</button>`
+  `${offline ? '<p class="lost">Connexion perdue, nouvelle tentative…</p>' : `<p>${ready ? summary(st, room.seats.length) : 'Il faut au moins 2 joueurs : invitez quelqu’un ou ajoutez un robot.'}</p>`}${isHost
+    ? `<button class="btn btn-go btn-lg" data-act="start" ${ready && !offline ? '' : 'disabled'}>Lancer la partie</button>`
     : '<p class="waiting">L’hôte lancera la partie.</p>'}`);
   mountBoard($('.board', root));
   $$('[data-level]', root).forEach((el) => {
@@ -155,12 +157,11 @@ export function renderLobby(room, youId, { send, onLeave }) {
     if (!b || b.disabled) return;
     const act = b.dataset.act;
     if (act === 'back') onLeave();
+    if (act === 'rules') openRules();
     if (act === 'addBot') send({ t: 'addBot' });
     if (act === 'remove') send({ t: 'removeSeat', seatId: b.dataset.seat });
     if (act === 'start') send({ t: 'start' });
     if (act === 'copyCode') copyText(room.code, 'Code copié.');
     if (act === 'copyLink') copyText(link, 'Lien d’invitation copié.');
   };
-  const me = room.seats.find((s) => s.id === youId);
-  if (me && me.name !== profile.name && !profileSynced) { profileSynced = true; send({ t: 'profile', name: profile.name }); }
 }

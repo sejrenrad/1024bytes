@@ -42,8 +42,9 @@ export function lcdText(str) {
 // ------------------------------------------------------------------ écran animé (canvas)
 
 const ROWS = 24;
+const TIGHT = 21;  // le même texte sans marge en haut ni en bas
 const COLS = 118;  // largeur minimale : de quoi écrire une vingtaine de lettres
-const LINES = [3, 12]; // haut des capitales, puis interligne
+const FLAT = 11;   // sur un écran d'une seule ligne : une capitale, son accent et sa cédille
 
 // Un rétroéclairage par ton : fond, pixel allumé, pixel éteint.
 export const TONES = {
@@ -89,15 +90,28 @@ export class LcdPanel {
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(h * dpr);
     const g = canvas.getContext('2d');
+    let texts = this.lines.filter(Boolean);
+    const flat = h < 32;
     // Écran étroit : une trame plus fine, pour que les messages tiennent en entier.
-    const rows = Math.max(ROWS, Math.min(38, Math.ceil((COLS * canvas.height) / canvas.width)));
-    const step = Math.max(1, Math.floor(canvas.height / rows)); // pixels entiers : une trame parfaitement régulière
+    let rows = Math.max(ROWS, Math.min(38, Math.ceil((COLS * canvas.height) / canvas.width)));
+    let step = Math.max(1, Math.floor(canvas.height / rows)); // pixels entiers : une trame parfaitement régulière
+    // Écran bas : si se passer des marges donne des lettres plus grandes, on s'en passe.
+    const larger = Math.floor(canvas.height / TIGHT);
+    if (!flat && larger > step && canvas.width / larger >= COLS) { step = larger; rows = Math.floor(canvas.height / step); }
+    if (flat) {
+      // Les deux lignes bout à bout, ou la seconde seule si elles deviendraient trop petites.
+      const scale = (text) => Math.floor(Math.min(canvas.height / FLAT, canvas.width / (lcdText(text).width + 4)));
+      const both = texts.join(' / ');
+      texts = [scale(both) >= 1.4 * dpr ? both : texts.at(-1) || ''];
+      step = Math.max(1, scale(texts[0]));
+      rows = Math.floor(canvas.height / step);
+    }
     const cols = Math.floor(canvas.width / step);
     const x0 = Math.floor((canvas.width - cols * step) / 2);
     const y0 = Math.floor((canvas.height - rows * step) / 2);
-    const pad = Math.floor((rows - ROWS) / 2);
+    const pad = Math.max(0, Math.floor((rows - ROWS) / 2));
+    const [top, lead] = rows < ROWS ? [2, Math.min(12, rows - 11)] : [3, 12]; // haut des capitales, puis interligne
     const lit = new Set();
-    const texts = this.lines.filter(Boolean);
     const single = texts.length === 1;
     texts.forEach((line, k) => {
       let { dots, width } = lcdText(line);
@@ -107,7 +121,7 @@ export class LcdPanel {
         ({ dots, width } = lcdText(`${cut.trimEnd()}…`));
       }
       const left = Math.floor((cols - width) / 2);
-      const topY = pad + (single ? 9 : LINES[0] + k * LINES[1]);
+      const topY = flat ? Math.floor((rows - 7) / 2) : pad + (single ? Math.round((rows - pad * 2 - 6) / 2) : top + k * lead);
       dots.forEach(([dx, dy]) => lit.add((left + dx) + (topY + dy) * 1000));
     });
     const [back, on, off] = TONES[this.tone] || TONES.info;

@@ -4,19 +4,19 @@ import {
   createMatch, applyAction, nextRound, decideExtension, viewFor, total, goal, count256,
 } from '../public/js/engine.js';
 import { chooseAction, chooseExtension, solveCaptcha, LOOKAHEAD } from '../public/js/bot.js';
-import { MAX_256 } from '../public/js/cards.js';
+import { MAX_256, buildDeck } from '../public/js/cards.js';
 
 const RULES = {
-  stable: { hacker: false, events: false, bonding: false, contracts: false, hotline: false, payloads: false },
-  beta: { hacker: false, events: true, bonding: true, contracts: true, hotline: true, payloads: true },
-  nightly: { hacker: true, events: true, bonding: true, contracts: true, hotline: true, payloads: true },
+  stable: { hacker: false, events: false, bonding: false, contracts: false, hotline: false, payloads: false, reconnect: false, overflow: false },
+  beta: { hacker: false },
+  nightly: { hacker: true },
 };
 const [ruleName = 'beta', games = 40, seed = 0] = process.argv.slice(2);
 const rules = RULES[ruleName];
 if (!rules) throw new Error(`Règles inconnues : ${ruleName} (${Object.keys(RULES).join(', ')})`);
 const N = Number(games);
 const SEED = Number(seed);
-const DECK = rules.hacker ? 128 : 106;
+const DECK = buildDeck(rules).length;
 const NAMES = ['HAL 9000', 'Skynet', 'Bender', 'ELIZA'];
 const TABLES = [['hard', 'easy'], ['hard', 'normal'], ['hard', 'normal', 'easy'], ['normal', 'normal', 'normal', 'normal']];
 LOOKAHEAD.playouts = 3; // le BOFH anticipe à peine : on cherche des bugs, pas de bons coups
@@ -81,8 +81,9 @@ for (const levels of TABLES) {
       check(s, step);
       if (s.phase === 'roundOver' || s.phase === 'matchOver') {
         m.rounds++;
-        m.contracts += s.contracts.filter((c) => c.by != null).length;
+        m.contracts += s.filled.length;
         if (s.roundResult.winner != null) m.done++;
+        must(s.contracts.length <= 2 && new Set(s.filled.map((c) => c.id)).size === s.filled.length, 'Contrat rempli deux fois');
       }
     }
     const best = Math.max(...s.players.map((p) => p.score));

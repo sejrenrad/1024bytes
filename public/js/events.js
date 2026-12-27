@@ -2,6 +2,8 @@
 // Module partagé client / serveur. Les effets sont appliqués par engine.js.
 //   duration : en tours de table (0 = effet immédiat)
 //   led      : ce que l'écran LCD affiche
+//   draws    : fait piocher (jamais tiré quand la pioche est presque vide)
+//   hands    : change aussitôt les cartes en main
 
 export const EVENTS = {
   dns: {
@@ -20,22 +22,22 @@ export const EVENTS = {
     quote: 'Le réseau est à vous, profitez-en.',
   },
   friday: {
-    name: 'Mise en prod du vendredi', duration: 1, led: 'VENDREDI 17 H',
+    name: 'Mise en prod du vendredi', duration: 1, led: 'VENDREDI 17 H', draws: true,
     desc: 'Pendant un tour de table, chaque attaque réussie fait piocher une carte à son auteur.',
     quote: 'Qu’est-ce qui pourrait mal tourner ?',
   },
   migration: {
-    name: 'Migration vers le cloud', duration: 0, led: 'MIGRATION CLOUD',
+    name: 'Migration vers le cloud', duration: 0, led: 'MIGRATION CLOUD', hands: true,
     desc: 'Chaque joueur donne toute sa main au joueur suivant.',
     quote: 'Vos données sont en sécurité. Chez quelqu’un d’autre.',
   },
   intern: {
-    name: 'Stagiaire en salle serveur', duration: 0, led: 'STAGIAIRE EN SALLE',
+    name: 'Stagiaire en salle serveur', duration: 0, led: 'STAGIAIRE EN SALLE', draws: true, hands: true,
     desc: 'Chaque joueur perd une carte au hasard et en pioche une nouvelle.',
     quote: 'J’ai juste débranché le truc qui clignotait.',
   },
   delivery: {
-    name: 'Nouveau matériel', duration: 0, led: 'NOUVEAU MATÉRIEL',
+    name: 'Nouveau matériel', duration: 0, led: 'NOUVEAU MATÉRIEL', draws: true, hands: true,
     desc: 'Chaque joueur pioche une carte.',
     quote: 'Trois cartons de câbles RJ45. Toujours pas de souris.',
   },

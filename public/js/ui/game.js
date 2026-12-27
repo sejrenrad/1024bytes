@@ -1,32 +1,38 @@
 // La partie : reçoit les vues du moteur, les joue l'une après l'autre et branche les commandes.
 
-import { $, esc, fmt, store, showScreen, currentScreen, setHTML } from './dom.js';
-import { closeDialog, currentDialog } from './dialog.js';
+import { $, esc, fmt, store, showScreen, currentScreen, setHTML, toast } from './dom.js';
+import { closeDialog, currentDialog, watchDialogs } from './dialog.js';
+import { CARD_TYPES } from '../cards.js';
 import { EVENTS } from '../events.js';
 import { CONTRACTS } from '../contracts.js';
+import { SCORING } from '../engine.js';
+import { FILES, PERKS } from '../files.js';
 import { ICONS } from '../art/icons.js';
 import { avatarSVG } from '../art/portraits.js';
 import { sfx, setMuted, isMuted, unlock } from '../audio.js';
-import { S, isMyTurn, canAct, cardById } from './state.js';
+import { S, isMyTurn, cardById } from './state.js';
 import { initTable, renderTable, resetTable, lcdMessage, showBubble, floatGain } from './table.js';
 import { initHand, renderHand, resetHand, orderedHand, sortHand, moveSelected, select, deselect, quickPlay, discard } from './hand.js';
-import { initDash, renderDash, renderPiles, drawCard, clearDrawPending, askAdvice, pass } from './dash.js';
+import { initDash, renderDash, renderPiles, drawCard, clearDrawPending, pass } from './dash.js';
 import { animate, origins, notice, reshuffle, deal, clearFx, pause } from './fx.js';
 import { openCaptcha, openExtension, openRound, openMatch, openScores, updateReady, celebrate, confirmQuit } from './results.js';
-import { openRules, openContract, renderDrawer, toggleDrawer, drawerOpen } from './help.js';
+import { openRules, openContract, openPlayer, renderLog, toggleLog, logOpen } from './help.js';
 
 const TITLE = '1024 Bytes';
 const EMOTES = ['GG', 'Bien joué !', 'Aïe…', 'It’s always DNS', 'Ça marche sur ma machine', 'C’est pas un bug, c’est une feature', 'Merci pour le patch', 'sudo rm -rf ta-connexion', '404 : chance not found', 'Mise en prod vendredi 17 h', 'Vous avez essayé de redémarrer ?', 'RTFM'];
+
+const READING = ['rules', 'contract', 'player', 'scores', 'quit']; // fenêtres que le joueur ouvre : les robots l'attendent (solo)
 
 let actions = { onHome() {}, onAgain() {} };
 const queue = [];
 let pumping = false;
 let generation = 0; // une nouvelle partie invalide les animations de la précédente
-let staged = null; // animation de la carte jouée, tant qu'elle occupe la table
+let quips = []; // répliques qui attendent que le coup qu'elles commentent soit montré
 
 // ------------------------------------------------------------------ file des vues
 
 export function onState(view) {
+  view.at = performance.now(); // le temps restant qu'elle annonce court depuis cet instant
   queue.push(view);
   if (!pumping) pump();
 }
@@ -62,28 +68,47 @@ async function apply(v, fast, gen) {
 
   S.view = v;
   if (fresh && la.type !== 'draw') S.lastPlay = la;
+  if (fresh || !isMyTurn(v)) S.ask = null;
   if (S.selected && !cardById(S.selected)) { S.selected = null; S.pair = false; }
-  if (S.advice && S.advice.seq !== v.seq) S.advice = null;
 
+  // Un événement réseau change la table et les mains au moment où sa fenêtre s'ouvre, pas avant.
+  const event = !fast && v.lastEvent && v.lastEvent.seq !== prev.lastEvent?.seq ? v.lastEvent.id : null;
+  const stopped = fresh && (la.coupFourre || la.proxied);
+  S.flight = fresh && !fast && la.type !== 'draw' && (la.by !== v.you || event || stopped || la.type === 'hotline') ? prev : null;
+  const kept = event && EVENTS[event].hands ? handBefore(prev, v, la) : null;
+  // La carte que l'attaque va faire sortir de ma main y reste jusque-là : la surprise se joue sur la table.
+  const surprise = fresh && !fast && la.by !== v.you && la.target === v.you && (stopped || la.stolen);
+  const leave = () => { if (surprise) renderHand({ hand: kept }); };
+  let told = null;
   let landed = false;
-  const land = () => { if (landed) return; landed = true; renderTable(v, !fast); renderPiles(v); renderTop(); };
+  const land = () => {
+    if (landed) return;
+    landed = true;
+    S.flight = null;
+    renderTable(v, !fast); renderPiles(v); renderTop(); renderDash();
+    gains(prev, v);
+    if (event) { renderHand(); told = tellEvent(v); }
+  };
 
   const recycled = v.reshuffles > prev.reshuffles;
-  const incoming = fresh && la.type === 'draw' && la.by === v.you && !fast ? v.hand.find((c) => !prev.hand.some((h) => h.id === c.id))?.id : null;
-  renderHand({ arriving: incoming });
+  // Une carte qui m'arrive reste cachée jusqu'à la fin de son vol.
+  const incoming = fresh && !fast && la.by === v.you && (la.type === 'draw' || la.type === 'hotline' || la.stolen) ? v.hand.find((c) => !prev.hand.some((h) => h.id === c.id))?.id : null;
+  renderHand({ arriving: incoming, hand: surprise ? prev.hand : kept });
   renderDash();
-  if (fresh && !fast) { staged = animate(la, from, prev, land); await staged; staged = null; }
+  if (fresh && !fast) await animate(la, from, prev, land, leave);
   if (gen !== generation) return;
   land();
+  await told;
   if (recycled && !fast) await reshuffle();
+  if (v.deckExhausted && !prev.deckExhausted && !isOver(v) && !fast) await notice({ title: 'Pioche épuisée', text: 'La corbeille ne se recycle plus : la manche continue avec les cartes en main.', note: `Le premier qui finit gagne ${SCORING.delayedAction} points de plus.`, ms: 3600 });
   if (gen !== generation) return;
   renderHand();
-  renderDrawer();
-  gains(prev, v);
-  if (!fast) await incidents(prev, v);
+  renderLog();
+  if (!fast) await contractsFilled(prev, v);
   if (gen !== generation) return;
   lcdMessage(v);
   announce(v);
+  speak();
   await transitions(prev, v, gen);
 }
 
@@ -97,28 +122,51 @@ function gains(prev, v) {
   });
 }
 
-/** Événements réseau et contrats remplis : ce qui arrive à toute la table. */
-async function incidents(prev, v) {
+async function contractsFilled(prev, v) {
   for (const c of v.contracts) {
     if (c.by != null && prev.contracts.find((x) => x.id === c.id)?.by == null) {
       const d = CONTRACTS[c.id];
       sfx('contract');
       lcdMessage(v, { lines: ['CONTRAT REMPLI', `${(c.by === v.you ? 'vous' : v.players[c.by].name).toUpperCase()} +${d.pts} PTS`], tone: 'good' });
       if (isOver(v)) continue;
-      await pause(1100);
+      await pause(c.by === v.you ? 1700 : 1100);
     }
   }
-  if (v.lastEvent && v.lastEvent.seq !== prev.lastEvent?.seq) {
-    const ev = EVENTS[v.lastEvent.id];
-    sfx('event');
-    lcdMessage(v, { lines: ['ÉVÉNEMENT RÉSEAU', ev.led], tone: 'wait' });
-    await notice({ title: ev.name, text: ev.desc, note: ev.quote, ms: 3600 });
+  const next = v.contracts.find((c) => c.by == null && !prev.contracts.some((x) => x.id === c.id));
+  if (next && !isOver(v)) {
+    lcdMessage(v, { lines: ['NOUVEAU CONTRAT', CONTRACTS[next.id].name.toUpperCase()], tone: 'info' });
+    await pause(900);
   }
 }
 
+/** Ma main juste avant l'événement : sans les cartes que le coup vient de prendre. */
+function handBefore(prev, v, la) {
+  const gone = [la?.card, la?.pair, la?.coupFourre].map((c) => c?.id);
+  const taken = la?.target === v.you && la.by !== v.you && (la.proxied ? 'proxy' : la.stolen);
+  if (taken) gone.push(prev.hand.find((c) => c.type === taken && !v.hand.some((h) => h.id === c.id))?.id);
+  return prev.hand.filter((c) => !gone.includes(c.id));
+}
+
+/** Fenêtre d'un événement réseau, avec la carte qu'il me prend et celle qu'il me donne. */
+function tellEvent(v) {
+  const { id, lost, got } = v.lastEvent;
+  const ev = EVENTS[id];
+  const change = [lost && `perdez ${CARD_TYPES[lost].name}`, got && `recevez ${CARD_TYPES[got].name}`].filter(Boolean).join(' et ');
+  sfx('event');
+  lcdMessage(v, { lines: ['ÉVÉNEMENT RÉSEAU', ev.led], tone: 'wait' });
+  return notice({ title: ev.name, text: ev.desc, note: change ? `Vous ${change}.` : ev.quote, ms: 3600 });
+}
+
+/** Le fichier envoyé à la manche précédente sert maintenant : dire à qui, et comment. */
+const tellPerk = (v, { by, perk, file }) => {
+  sfx('remedy');
+  return notice({ title: `Avantage ${by === v.you ? 'pour vous' : `pour ${v.players[by].name}`}`, text: PERKS[perk].desc, note: `Grâce à ${FILES[file]?.name || 'son fichier'}, envoyé à la manche précédente.`, ms: 2800 });
+};
+
 async function newRound(prev, v, gen) {
   S.view = v;
-  S.selected = null; S.pair = false; S.advice = null; S.lastPlay = null;
+  S.selected = null; S.pair = false; S.lastPlay = null; S.flight = null; S.ask = null;
+  quips = [];
   resetHand();
   closeDialog();
   clearFx();
@@ -127,7 +175,7 @@ async function newRound(prev, v, gen) {
   renderHand();
   renderDash();
   renderTop();
-  renderDrawer();
+  renderLog();
   sfx('shuffle');
   if (!isOver(v)) lcdMessage(v, { lines: [`MANCHE ${v.round}`, `OBJECTIF ${v.goal} BYTES`] });
   announce(v);
@@ -136,6 +184,9 @@ async function newRound(prev, v, gen) {
   await Promise.all([pause(prev ? 1500 : 1100), brandNew && !document.hidden ? deal(orderedHand(v), v.players.map((_, i) => i).filter((i) => i !== v.you)) : null]);
   if (gen !== generation) return;
   lcdMessage(v);
+  if (brandNew) for (const p of v.perks) await tellPerk(v, p);
+  if (gen !== generation) return;
+  if (S.novice) { S.novice = false; openRules(); }
   await transitions(prev, v, gen);
 }
 
@@ -159,13 +210,17 @@ async function transitions(prev, v, gen) {
   if (!isOver(v)) return;
   if (kind === 'round') { updateReady(); return; }
   if (kind === 'match') return;
-  if (before && !isOver(before)) {
-    await pause(1300); // le temps de voir le fichier arriver
+  // Page rechargée juste après le dernier coup : le relevé et le fichier restent à montrer.
+  const reloaded = !prev && !!S.session?.setup && S.session.setup.claimed !== v.round;
+  if (reloaded || (before && !isOver(before))) {
+    if (before) await pause(1300); // le temps de voir le fichier arriver
     if (gen !== generation) return;
     celebrate(v);
   }
-  if (v.phase === 'matchOver') openMatch({ onAgain: actions.onAgain, onHome: actions.onHome, onLobby: () => S.session.send({ t: 'lobby' }) });
-  else openRound();
+  const podium = () => openMatch({ onAgain: actions.onAgain, onHome: actions.onHome, onLobby: () => S.session.send({ t: 'lobby' }) });
+  if (v.phase !== 'matchOver') openRound({ onQuit: actions.onHome });
+  else if (before || reloaded) openRound({ podium }); // la dernière manche a droit à son relevé et à son fichier, comme les autres
+  else podium();
 }
 
 function announce(v) {
@@ -177,6 +232,7 @@ function renderTop() {
   const v = S.view;
   const ev = v.activeEvent && EVENTS[v.activeEvent.id];
   const target = v.config.targetScore;
+  $('#btnEmote').hidden = !S.session?.online; // les robots ne répondent pas
   const best = Math.max(1, ...v.players.map((p) => p.score));
   const scores = v.players.map((p) => `<span class="${p.score === best ? 'lead' : ''}" title="Score de ${esc(p.name)}"><span class="face">${avatarSVG(p.avatar)}</span><b class="num">${fmt(p.score)}</b></span>`).join('');
   setHTML($('#matchInfo'), `<span class="narrow">${ICONS.trophy}<b class="num">${target > 0 ? fmt(v.players[v.you].score) : 'Scores'}</b></span><span class="wide">Manche <b class="num">${v.round}</b></span>${target > 0 ? `<span class="wide length">Match en <b class="num">${fmt(target)}</b> points</span><span class="scores">${scores}</span>` : ''}${S.room ? `<span class="wide">Salon <b>${esc(S.room.code)}</b></span>` : ''}${ev ? `<span class="alert" title="${esc(ev.desc)}">${esc(ev.name)}</span>` : ''}`);
@@ -184,34 +240,41 @@ function renderTop() {
 
 // ------------------------------------------------------------------ messages de la session
 
-/** Une réplique attend la fin de la scène en cours : un Hotfix mérite toute la table. */
-export function onEmote(seat, text) {
-  const gen = generation;
-  const show = () => { if (S.view && gen === generation) { showBubble(seat, text); sfx('emote'); } };
-  if (staged) staged.then(show, show); else show();
+/** `after` : numéro du coup que la réplique commente. Elle attend qu'il ait fini de se jouer à l'écran. */
+export function onEmote(seat, text, after = 0) {
+  quips.push({ seat, text, after });
+  if (!pumping) speak();
 }
 
-export function onAdvice(msg) {
-  if (!canAct() || msg.seq !== S.view.seq) return;
-  S.advice = { seq: msg.seq, action: msg.action, why: msg.why };
-  S.selected = null;
-  S.pair = false;
-  if (msg.action.type === 'draw') { S.advice = null; return; }
-  sfx('select');
-  refresh();
+function speak() {
+  if (!S.view) return;
+  const n = S.view.lastAction?.n ?? 0;
+  const due = quips.filter((q) => q.after <= n);
+  quips = quips.filter((q) => q.after > n);
+  for (const { seat, text } of due) {
+    // Une fenêtre ouverte cache la table : la réplique passe par-dessus.
+    if (currentDialog()) toast(`${S.view.players[seat].name} : «\u00a0${text}\u00a0»`); else showBubble(seat, text);
+    sfx('emote');
+  }
+}
+
+/** Connexion perdue ou retrouvée, en ligne : le tableau de bord le dit, et rien ne se joue en attendant. */
+export function onNet(lost) {
+  S.offline = lost;
+  if (S.view) renderDash();
 }
 
 export function resetGame() {
   generation += 1;
   pumping = false;
-  staged = null;
+  quips = [];
   queue.length = 0;
-  Object.assign(S, { view: null, selected: null, pair: false, order: [], advice: null, lastPlay: null });
+  Object.assign(S, { view: null, selected: null, pair: false, order: [], lastPlay: null, flight: null, ask: null, offline: false, deadline: null });
   closeDialog();
   clearFx();
   resetHand();
   resetTable();
-  toggleDrawer(null);
+  toggleLog(false);
   $('#hand').innerHTML = '';
   $('#dash').innerHTML = ''; $('#dash').dataset.h = '';
   $('#emoteMenu').hidden = true;
@@ -227,19 +290,38 @@ function onKey(e) {
   const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
   // Entrée et Espace gardent leur rôle sur un bouton qui a le focus (sauf sur les cartes).
   const onButton = e.target.closest('button, a, [role="button"]') && !e.target.closest('.card');
-  if (/^[1-9]$/.test(key)) { const c = orderedHand()[Number(key) - 1]; if (c) select(c.id); return; }
+  const digit = /^(?:Digit|Numpad)([1-9])$/.exec(e.code)?.[1]; // la touche, pas le caractère : sur un clavier AZERTY, « 1 » s'écrit avec Maj
+  if (digit) { const c = orderedHand()[Number(digit) - 1]; if (c) select(c.id); return; }
   if (e.shiftKey && (key === 'ArrowLeft' || key === 'ArrowRight') && S.selected) { e.preventDefault(); moveSelected(key === 'ArrowLeft' ? -1 : 1); return; }
   switch (key) {
     case ' ': if (isMyTurn() && S.view.mustDraw && !onButton) { e.preventDefault(); drawCard(); } break;
-    case 'Enter': if (S.selected && !onButton) { e.preventDefault(); quickPlay(S.selected); } break;
+    case 'Enter':
+      if (!S.selected || onButton) break;
+      e.preventDefault();
+      quickPlay(S.selected);
+      if (S.selected) $('#dash [data-act="play"]')?.focus(); // plusieurs cibles : Entrée vise la première, Tab passe à la suivante
+      break;
+    case 'Tab': { // carte choisie au clavier : Tab mène droit à ses boutons
+      const first = S.selected && !e.shiftKey && document.activeElement === document.body && $('#dash .dash-actions button');
+      if (first) { e.preventDefault(); first.focus(); }
+      break;
+    }
     case 'Delete': case 'Backspace': if (S.selected) { e.preventDefault(); discard(S.selected); } break;
-    case 'Escape': if (S.selected || S.advice) deselect(); else if (drawerOpen()) toggleDrawer(null); break;
-    case 'c': askAdvice(); break;
+    case 'Escape':
+      if (!$('#emoteMenu').hidden) toggleEmotes(false);
+      else if (S.selected || S.ask) deselect();
+      else if (logOpen()) toggleLog(false);
+      break;
     case 'p': pass(); break;
     case 't': sortHand(); break;
-    case 'h': toggleDrawer('cheat'); break;
-    case 'j': toggleDrawer('log'); break;
+    case 'h': case '?': openRules(); break;
+    case 'j': toggleLog(); break;
   }
+}
+
+function toggleEmotes(open) {
+  $('#emoteMenu').hidden = !open;
+  $('#btnEmote').setAttribute('aria-expanded', open);
 }
 
 /** @param {{onHome:Function, onAgain:Function}} a */
@@ -250,16 +332,16 @@ export function initGame(a) {
   initDash();
   $('#btnSort').innerHTML = ICONS.sort;
   $('#btnSort').onclick = sortHand;
-  $('#btnCheat').innerHTML = ICONS.shield;
   $('#btnLog').innerHTML = ICONS.log;
   $('#btnEmote').innerHTML = ICONS.chat;
-  $('#btnHelp').innerHTML = ICONS.help;
+  $('#btnHelp').innerHTML = `${ICONS.book}<span>Règles</span>`;
   $('#btnQuit').innerHTML = ICONS.exit;
-  $('#btnCheat').onclick = () => toggleDrawer('cheat');
-  $('#btnLog').onclick = () => toggleDrawer('log');
+  $('#btnLog').onclick = () => toggleLog();
   $('#btnHelp').onclick = () => openRules();
   $('#btnQuit').onclick = () => confirmQuit(actions.onHome);
   $('#matchInfo').onclick = () => { if (S.view) openScores(); };
+  // Un bouton cliqué ne garde pas le focus : la prochaine touche Espace doit piocher, pas rouvrir les règles.
+  $('#screen-game').addEventListener('click', (e) => { if (e.detail && !e.target.closest('.card, #dash')) document.activeElement?.blur(); }, true);
   const syncSound = () => {
     $('#btnSound').innerHTML = isMuted() ? ICONS.mute : ICONS.sound;
     $('#btnSound').setAttribute('aria-label', isMuted() ? 'Remettre le son' : 'Couper le son');
@@ -270,15 +352,16 @@ export function initGame(a) {
 
   const menu = $('#emoteMenu');
   menu.innerHTML = EMOTES.map((t) => `<button>${esc(t)}</button>`).join('');
-  const toggle = (open) => { menu.hidden = !open; $('#btnEmote').setAttribute('aria-expanded', open); };
-  $('#btnEmote').onclick = () => toggle(menu.hidden);
+  $('#btnEmote').onclick = () => toggleEmotes(menu.hidden);
   menu.onclick = (e) => {
     const b = e.target.closest('button');
-    if (b) { S.session?.send({ t: 'emote', text: b.textContent }); toggle(false); }
+    if (b) { S.session?.send({ t: 'emote', text: b.textContent }); toggleEmotes(false); }
   };
-  document.addEventListener('pointerdown', (e) => { if (!e.target.closest('#emoteMenu, #btnEmote')) toggle(false); });
+  document.addEventListener('pointerdown', (e) => { if (!e.target.closest('#emoteMenu, #btnEmote')) toggleEmotes(false); });
+  $('#track').addEventListener('click', (e) => { const lane = e.target.closest('.lane'); if (lane) openPlayer(Number(lane.dataset.seat)); });
   $('#contracts').addEventListener('click', (e) => { const b = e.target.closest('[data-contract]'); if (b) openContract(b.dataset.contract); });
   document.addEventListener('keydown', onKey);
+  watchDialogs((kind) => S.session?.pause?.(READING.includes(kind)));
   document.addEventListener('visibilitychange', () => { if (!document.hidden) document.title = TITLE; });
 }
 

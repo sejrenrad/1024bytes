@@ -59,9 +59,9 @@ function layout(cards) {
   return cards.map((_, i) => x0 + gap * i);
 }
 
-/** @param {{arriving?:string}} [o] arriving : carte en vol vers la main, tenue invisible jusqu'à l'atterrissage */
-export function renderHand({ arriving = null } = {}) {
-  const v = S.view;
+/** @param {{arriving?:string, hand?:object[]}} [o] arriving : carte en vol vers la main, invisible jusqu'à l'atterrissage ; hand : main à montrer en attendant */
+export function renderHand({ arriving = null, hand: kept = null } = {}) {
+  const v = kept ? { ...S.view, hand: kept } : S.view;
   const hand = $('#hand');
   const cards = orderedHand(v);
   const mine = canAct(v);
@@ -89,8 +89,8 @@ export function renderHand({ arriving = null } = {}) {
     b.classList.toggle('dim', mine && !playable && !picked);
     b.classList.toggle('selected', picked);
     b.classList.toggle('twin', !!sel?.pair && sel.pair === c.id && !S.pair);
-    b.classList.toggle('advised', S.advice?.action?.cardId === c.id || (!!S.advice && S.advice.action?.pairId === c.id));
     b.classList.toggle('arriving', c.id === arriving);
+    b.classList.toggle('useless', !!c.useless);
     b.style.setProperty('--x', `${xs[i]}px`);
     b.style.zIndex = i + 1;
     b.setAttribute('aria-selected', picked);
@@ -113,30 +113,38 @@ export function select(id) {
   const card = cardById(id);
   if (!card) return;
   const cur = cardById(S.selected);
+  S.ask = null;
   // Toucher la jumelle d'une carte sélectionnée les fait partir ensemble.
   if (cur?.pair && cur.id !== id && (cur.pair === id || card.type === cur.type)) S.pair = !S.pair;
   else if (S.selected === id && S.pair) S.pair = false;
   else { S.selected = S.selected === id ? null : id; S.pair = false; }
-  S.advice = null;
   sfx('select');
   onChange();
 }
 
-export function deselect() { S.selected = null; S.pair = false; S.advice = null; onChange(); }
+export function deselect() {
+  // Refuser de jeter une botte ramène à la carte choisie ; annuler encore la repose.
+  if (S.ask === 'discard') S.ask = null; else { S.ask = null; S.selected = null; S.pair = false; }
+  onChange();
+}
 
 export function play(id, target, pairId) {
   const c = cardById(id);
   if (!c || !isMyTurn()) return;
   if (S.view.mustDraw) { toast('Piochez d’abord une carte.'); return; }
-  if (!c.targets.includes(target)) { toast(c.reason || 'Ce coup est impossible.', 'err'); sfx('error'); return; }
-  S.selected = null; S.pair = false; S.advice = null;
-  act({ type: 'play', cardId: id, target, ...(pairId ? { pairId } : {}) });
+  const to = c.hits?.includes(target) ? c.targets[0] : target; // un DDoS part sur tous ceux qu'il touche, quelle que soit la ligne choisie
+  if (!c.targets.includes(to)) { toast(c.reason || 'Ce coup est impossible.', 'err'); sfx('error'); return; }
+  S.selected = null; S.pair = false; S.ask = null;
+  act({ type: 'play', cardId: id, target: to, ...(pairId ? { pairId } : {}) });
 }
 
-export function discard(id) {
-  if (!isMyTurn() || !cardById(id)) return;
+/** Jette une carte. Une botte demande confirmation : personne ne la jette exprès. */
+export function discard(id, sure = false) {
+  const c = cardById(id);
+  if (!isMyTurn() || !c) return;
   if (S.view.mustDraw) { toast('Piochez d’abord une carte.'); return; }
-  S.selected = null; S.pair = false; S.advice = null;
+  if (CARD_TYPES[c.type].cat === 'safety' && !sure) { S.selected = id; S.pair = false; S.ask = 'discard'; onChange(); return; }
+  S.selected = null; S.pair = false; S.ask = null;
   act({ type: 'discard', cardId: id });
 }
 
@@ -152,7 +160,7 @@ export function quickPlay(id) {
 // ------------------------------------------------------------------ glisser-déposer
 
 function startDrag(e) {
-  if (e.button !== 0) return;
+  if (e.button !== 0 || dragging) return; // un second doigt n'interrompt pas la carte déjà en main
   const btn = e.target.closest('.card');
   const card = btn && cardById(btn.dataset.id);
   if (!card) return;
@@ -170,10 +178,11 @@ function startDrag(e) {
     if (!el) return null;
     if (el.dataset.drop === 'bin') return { act: 'discard', el };
     const seat = Number(el.dataset.drop.split(':')[1]);
-    return card.targets.includes(seat) ? { act: 'play', el, seat } : null;
+    return (card.hits || card.targets).includes(seat) ? { act: 'play', el, seat } : null;
   };
 
   const move = (ev) => {
+    if (ev.pointerId !== e.pointerId) return;
     const dx = ev.clientX - start.x;
     const dy = ev.clientY - start.y;
     if (!ghost) {
@@ -201,6 +210,7 @@ function startDrag(e) {
     }
   };
   const up = (ev) => {
+    if (ev.pointerId !== e.pointerId) return;
     removeEventListener('pointermove', move);
     removeEventListener('pointerup', up);
     removeEventListener('pointercancel', up);
@@ -246,6 +256,6 @@ export function initHand(change) {
     if (c) play(c.id, Number(lane.dataset.seat), S.pair ? c.pair : undefined);
     return !!c;
   };
-  $('#track').addEventListener('click', aim);
+  $('#track').addEventListener('click', (e) => { if (aim(e)) e.stopImmediatePropagation(); }); // sinon, le module ouvre la fiche du joueur
   $('#track').addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && aim(e)) { e.preventDefault(); e.stopPropagation(); } });
 }

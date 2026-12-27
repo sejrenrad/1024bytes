@@ -1,21 +1,20 @@
 // IA des robots. N'utilise que l'information publique + sa propre main.
-//   easy   → « Stagiaire » : joue souvent au hasard.
+//   easy   → « Stagiaire » : joue souvent au hasard, attaque peu, oublie parfois de jouer.
 //   normal → « Sysadmin »  : heuristique solide.
 //   hard   → « BOFH »      : imagine la suite de la manche avant de jouer (voir lookahead).
-// Le conseil au joueur utilise la même IA : voir suggest().
 
-import { FAMILIES, CARD_TYPES, BONDABLE, def, faceType } from './cards.js';
+import { FAMILIES, BONDABLE, def, faceType } from './cards.js';
 import {
   applyAction, decideExtension, playOptions, bondPartner, total, count256, hasSafety, isUp, isLimited,
-  battleTop, statusOf, goal, transferValue, playedType, canCallHotline, canPass, captchaAnswer, contractProgress, SCORING,
+  battleTop, statusOf, goal, transferGain, playedType, canCallHotline, canPass, captchaAnswer, contractProgress, SCORING,
 } from './engine.js';
 import { CONTRACTS } from './contracts.js';
 import { personaOf, PERSONAS } from './personas.js';
 
 export const BOT_LEVELS = {
-  easy:   { label: 'Stagiaire', desc: 'Débute. Joue un peu au hasard.' },
-  normal: { label: 'Sysadmin',  desc: 'Solide. Joue proprement.' },
-  hard:   { label: 'BOFH',      desc: 'Anticipe la suite. Sans pitié.' },
+  easy:   { label: 'Stagiaire', hint: 'Facile', desc: 'Débute. Joue au hasard, attaque peu.' },
+  normal: { label: 'Sysadmin',  hint: 'Moyen', desc: 'Solide. Joue proprement.' },
+  hard:   { label: 'BOFH',      hint: 'Difficile', desc: 'Anticipe la suite. Sans pitié.' },
 };
 
 export const BOT_NAMES = Object.keys(PERSONAS);
@@ -28,9 +27,11 @@ const NEUTRAL = { aggro: 1, sniper: 0, revenge: 0, hoard: 0 };
 const isOpen = (state, id) => state.contracts.some((c) => c.id === id && c.by == null);
 
 /** Intérêt d'un coup pour les contrats encore ouverts. */
-function contractBonus(state, me, card, pair) {
+function contractBonus(state, pIdx, card, pair) {
+  const me = state.players[pIdx];
   const type = playedType(state, card);
-  const cat = def(card).cat;
+  const { cat } = def(card);
+  const repairs = cat === 'remedy' || card.type === 'ctrlz';
   let s = 0;
   for (const c of state.contracts) {
     if (c.by != null) continue;
@@ -39,25 +40,28 @@ function contractBonus(state, me, card, pair) {
     const prize = CONTRACTS[c.id].pts * 0.6;
     const step = (n = 1) => (done + n >= need ? prize : prize * 0.35);
     if (type) {
-      const gain = transferValue(state, card) * (pair ? 2 : 1);
+      const gain = transferGain(state, pIdx, card, pair ? 2 : 1);
       if ((c.id === 'half' || c.id === 'zen') && done + gain >= need) s += prize;
       if (c.id === 'powers' && BONDABLE.includes(type) && !me.dist.some((x) => faceType(x) === type)) s += step();
       if (c.id === 'dialup' && type === 'd16') s += step(pair ? 2 : 1);
       if (c.id === 'fiber' && type === 'd256') s += prize;
       if (c.id === 'bond' && pair) s += step();
       if (c.id === 'flow') s += step();
+      if (c.id === 'exact' && def(type).value * (pair ? 2 : 1) === goal(state) - total(me)) s += prize;
     }
+    if (c.id === 'fixes' && repairs) s += step();
     if (c.id === 'chaos' && cat === 'hazard') s += step();
     if (c.id === 'belts' && cat === 'safety' && done + 1 >= need) s += prize * 2;
   }
   return s;
 }
 
-/** Peut-on finir la manche au coup suivant s'il reste `left` bytes ? */
-function canFinishWith(hand, left, bonding) {
-  const values = hand.map((c) => def(c).value || 0);
-  if (values.includes(left)) return true;
-  return bonding && left % 2 === 0 && left / 2 <= 128 && values.filter((v) => v === left / 2).length >= 2;
+/** Peut-on finir la manche au coup suivant s'il reste `rest` bytes ? */
+function canFinishWith(hand, rest, { bonding, overflow }) {
+  const values = hand.map((c) => (def(c).cat === 'distance' ? def(c).value : 0));
+  const fits = (v) => (overflow ? v >= rest : v === rest);
+  if (values.some(fits)) return true;
+  return bonding && values.some((v, i) => v && v <= 128 && fits(v * 2) && values.indexOf(v) !== i);
 }
 
 function playScore(state, pIdx, { card, target, pair }, level, style) {
@@ -68,13 +72,14 @@ function playScore(state, pIdx, { card, target, pair }, level, style) {
   const opponents = state.players.filter((_, i) => i !== pIdx);
   const leaderTotal = Math.max(...opponents.map(total));
   const lateGame = state.deck.length < state.players.length * 4;
-  const contracts = level === 'easy' ? 0 : contractBonus(state, me, card, pair);
+  const endgame = lateGame || Math.min(remaining, goal(state) - leaderTotal) <= 256;
+  const contracts = level === 'easy' ? 0 : contractBonus(state, pIdx, card, pair);
 
   if (playedType(state, card)) {
-    const gain = transferValue(state, card) * (pair ? 2 : 1);
-    if (gain === remaining) return 5100;
+    const gain = transferGain(state, pIdx, card, pair ? 2 : 1);
+    if (gain === remaining) return 5100 + contracts - (pair ? 14 : 0);
     let s = 100 + gain + contracts - (pair ? 14 : 0); // agréger coûte une carte de main
-    if (level === 'hard' && canFinishWith(me.hand.filter((c) => c !== card && c !== pair), remaining - gain, state.config.bonding)) s += 90;
+    if (level === 'hard' && canFinishWith(me.hand.filter((c) => c !== card && c !== pair), remaining - gain, state.config)) s += 90;
     return s;
   }
   switch (d.cat) {
@@ -92,9 +97,9 @@ function playScore(state, pIdx, { card, target, pair }, level, style) {
         (st.code === 'blocked' && FAMILIES[f].hazard === st.hazard) || (f === 'speed' && isLimited(me)));
       if (resolves) return 700;
       if (card.type === 'root' && st.code === 'waiting') return 650; // plus besoin d'ALLOW
-      if (level === 'hard' || style.hoard) return (lateGame ? 300 : state.players.length > 2 && !style.hoard ? 70 : 12) + contracts;
-      if (level === 'normal') return (lateGame ? 300 : 90) + contracts;
-      return 150;
+      if (level === 'easy') return 150;
+      if (style.hoard) return endgame ? 300 : 0; // elle attend le Hotfix
+      return (endgame ? 300 : level === 'normal' ? 90 : state.players.length > 2 ? 70 : 12) + contracts;
     }
     case 'hazard': {
       const t = state.players[target];
@@ -111,8 +116,8 @@ function playScore(state, pIdx, { card, target, pair }, level, style) {
       if (tRemaining <= 256) s += 260;
       if (tt > mine + 200) s += 60;
       // Personnalité
-      s *= style.aggro;
-      if (style.sniper) s *= tRemaining <= 256 ? 1 + style.sniper * 0.6 : 1 - style.sniper * 0.45;
+      s *= style.aggro * (level === 'easy' ? 0.5 : 1);
+      if (style.sniper) s *= tRemaining <= 256 ? 1 + style.sniper * 0.6 : 1 - style.sniper * 0.75;
       if (style.revenge && me.lastAttackedBy === target) s += 160 * style.revenge;
       // Avoir la botte en main, c'est savoir qu'aucun Hotfix ne tombera.
       if (level === 'hard' && me.hand.some((c) => c.type === FAMILIES[d.family].safety)) s += 40;
@@ -152,7 +157,7 @@ function hackScore(state, pIdx, card, target, style) {
 }
 
 /** Valeur de conservation d'une carte en main (plus bas = à défausser). */
-function keepValue(state, pIdx, card, hand) {
+function keepValue(state, pIdx, card, hand, style = NEUTRAL) {
   const me = state.players[pIdx];
   const d = def(card);
   const remaining = goal(state) - total(me);
@@ -168,11 +173,11 @@ function keepValue(state, pIdx, card, hand) {
       return dupes > 1 ? 15 : 60;
     }
     case 'distance': {
-      if (d.value > remaining) return 0;
+      const { bonding, overflow } = state.config;
+      if (d.value > remaining && !overflow) return 0;
       if (card.type === 'd256' && count256(me) >= 2) return 0;
-      const twin = state.config.bonding && dupes > 1 && BONDABLE.includes(card.type) && d.value * 2 <= remaining ? 12 : 0;
-      if (remaining <= 128) return 55 + d.value / 4 + twin;
-      return 10 + d.value / 4 + twin;
+      const twin = bonding && dupes > 1 && BONDABLE.includes(card.type) && d.value < remaining && (overflow || d.value * 2 <= remaining) ? 12 : 0;
+      return (remaining <= 128 ? 55 : 10) + Math.min(d.value, remaining) / 4 + twin;
     }
     case 'hack': {
       if (card.type === 'proxy') return 900;
@@ -183,7 +188,7 @@ function keepValue(state, pIdx, card, hand) {
       const fam = FAMILIES[d.family];
       const vulnerable = state.players.filter((p, i) => i !== pIdx && !hasSafety(p, fam.safety)).length;
       if (!vulnerable) return 0;
-      return card.type === 'throttle' ? 30 : dupes > 1 ? 35 : 50;
+      return (card.type === 'throttle' ? 30 : dupes > 1 ? 35 : 50) + style.sniper * 40; // un sniper garde ses munitions
     }
   }
   return 1;
@@ -212,25 +217,36 @@ export function chooseAction(state, pIdx, level = 'normal', rand = Math.random, 
   return (level === 'hard' ? lookahead : heuristic)(state, pIdx, rand, style, level);
 }
 
-function heuristic(state, pIdx, rand, style, level) {
+/** Le coup d'un joueur absent : prudent, et sans jamais dépenser son appel à la hotline. */
+export function standIn(state, pIdx, rand = Math.random) {
+  return heuristic(state, pIdx, rand, NEUTRAL, 'normal', 0);
+}
+
+/** Chance qu'un robot coincé décroche le téléphone à ce tour : il attend d'abord que la bonne carte vienne seule. Le BOFH, lui, n'attend guère. */
+const CALL = { easy: 0.15, normal: 0.15, hard: 0.8 };
+/** Au bout de ce nombre de tours sans connexion, il n'attend plus. */
+const PATIENCE = 5;
+/** Part des tours où le Stagiaire joue au hasard, et de ceux où il jette une carte au lieu de jouer. */
+const EASY = { random: 0.65, forgets: 0.15 };
+
+function heuristic(state, pIdx, rand, style, level, calls = CALL[level]) {
   const me = state.players[pIdx];
   const options = rankPlays(state, pIdx, level, rand, style);
 
-  if (level === 'easy' && options.length && rand() < 0.65) return asAction(options[Math.floor(rand() * options.length)]);
+  const forgets = level === 'easy' && rand() < EASY.forgets;
+  if (level === 'easy' && !forgets && options.length && rand() < EASY.random) return asAction(options[Math.floor(rand() * options.length)]);
 
   const best = options[0];
-  if (best && best.score > 10) return asAction(best);
+  if (best && best.score > 10 && !(forgets && best.score < 5000)) return asAction(best);
 
-  // Coincé : la Hotline plutôt qu'une défausse (une fois sur deux ou trois)
-  const pass = canPass(state, pIdx);
-  if (canCallHotline(state, pIdx) && rand() < (pass ? 0.25 : level === 'easy' ? 0.3 : 0.55)) return { type: 'hotline' };
-  if (pass) return { type: 'pass' }; // main incomplète : autant garder ses cartes
+  if (canCallHotline(state, pIdx) && (rand() < calls || (calls && me.tally.down >= PATIENCE))) return { type: 'hotline' };
+  if (canPass(state, pIdx)) return { type: 'pass' }; // main incomplète : autant garder ses cartes
 
   // Défausse
   let worst = null;
   let worstV = Infinity;
   for (const card of me.hand) {
-    let v = keepValue(state, pIdx, card, me.hand);
+    let v = keepValue(state, pIdx, card, me.hand, style);
     if (level === 'easy') v += rand() * 60;
     if (v < worstV) { worstV = v; worst = card; }
   }
@@ -244,56 +260,93 @@ function heuristic(state, pIdx, rand, style, level) {
  * playouts : suites imaginées par coup candidat ; turns : tours joués par joueur dans chacune ;
  * margin : écart exigé (en erreurs types) avant de préférer un autre coup que celui de l'heuristique.
  */
-export const LOOKAHEAD = { playouts: 60, candidates: 6, turns: 4, margin: 1 };
+export const LOOKAHEAD = { playouts: 60, candidates: 6, turns: 1, margin: 1 };
 
 /**
- * Copie de l'état telle que `pIdx` peut l'imaginer : ce qu'il ne voit pas (mains adverses et pioche)
+ * Une donne telle que `pIdx` peut l'imaginer : ce qu'il ne voit pas (mains adverses et pioche)
  * est rebattu au hasard. Il ne triche donc jamais, il parie.
  */
 function imagine(state, pIdx, rand) {
-  const players = state.players.map((p) => ({
-    ...p,
-    hand: p.hand.slice(), battle: p.battle.slice(), speed: p.speed.slice(), dist: p.dist.slice(), safeties: p.safeties.slice(),
-    tally: { ...p.tally }, career: { ...p.career },
-  }));
-  const hidden = state.deck.concat(...players.filter((_, i) => i !== pIdx).map((p) => p.hand));
+  const hidden = state.deck.concat(...state.players.filter((_, i) => i !== pIdx).map((p) => p.hand));
   for (let i = hidden.length - 1; i > 0; i--) {
     const j = Math.floor(rand() * (i + 1));
     [hidden[i], hidden[j]] = [hidden[j], hidden[i]];
   }
-  players.forEach((p, i) => { if (i !== pIdx) p.hand = hidden.splice(0, p.hand.length); });
+  const hands = state.players.map((p, i) => (i === pIdx ? p.hand : hidden.splice(0, p.hand.length)));
+  return { deck: hidden, hands };
+}
+
+/** Copie de la partie avec la donne imaginée : on y joue la suite sans toucher à la vraie. */
+function branch(state, { deck, hands }, rngState) {
   return {
     ...state,
-    players,
-    deck: hidden,
+    players: state.players.map((p, i) => ({
+      ...p,
+      hand: hands[i].slice(), battle: p.battle.slice(), speed: p.speed.slice(), dist: p.dist.slice(), safeties: p.safeties.slice(),
+      tally: { ...p.tally }, career: { ...p.career },
+    })),
+    deck: deck.slice(),
     discard: state.discard.slice(),
     contracts: state.contracts.map((c) => ({ ...c })),
+    filled: state.filled.slice(),
     config: { ...state.config, targetScore: Infinity, payloads: false, events: false },
     log: [], history: [], pendingPerks: {},
-    rngState: Math.floor(rand() * 2 ** 31),
+    rngState,
   };
 }
 
-// Rythme moyen d'une manche, blocages compris, et tours perdus selon la situation.
-const BYTES_PER_TURN = 30;
-const TURNS_LOST = { up: 0, waiting: 3, blocked: 6 };
-
 /**
- * Avance de `pIdx` sur le meilleur adversaire, en points. Si la manche n'est pas finie, on estime les
- * tours qu'il reste à chacun, donc ses chances de finir premier et d'empocher la prime.
+ * Ce qui fait finir premier : poids d'une régression sur 236 000 positions relevées dans des manches entre
+ * Sysadmins, vérifiée sur 135 000 autres. `rest` porte sur la racine de ce qu'il reste à transférer, `held`
+ * sur les bottes en main, `bytes` sur les quatre plus gros transferts en main, `wait` sur le rang de jeu.
  */
+const ODDS = { rest: -2.95, limited: -0.8, waiting: -0.45, blocked: -0.5, root: 0.42, safety: 0.12, held: 0.3, bytes: 0.72, wait: -0.27 };
+/** Part de ce qui leur reste que les autres transfèrent encore avant la fin de la manche. */
+const CATCH_UP = 0.49;
+
+/** A-t-il en main de quoi rouvrir sa connexion ? */
+function canReopen(s, p, st) {
+  const has = (t) => p.hand.some((c) => c.type === t);
+  const open = has('allow') || has('root');
+  if (st.code === 'waiting') return open;
+  const fam = Object.values(FAMILIES).find((f) => f.hazard === st.hazard);
+  return (has(fam.remedy) || has(fam.safety) || has('ctrlz')) && (s.config.reconnect || hasSafety(p, 'root') || open);
+}
+
+/** Ses promesses de finir premier : à comparer à celles des autres (voir standing). */
+function promise(s, i) {
+  const p = s.players[i];
+  const st = statusOf(p);
+  const rest = goal(s) - total(p);
+  const values = p.hand.map((c) => (def(c).cat === 'distance' ? Math.min(def(c).value, rest) : 0)).sort((a, b) => b - a);
+  const n = s.players.length;
+  return ODDS.rest * Math.sqrt(rest / 256)
+    + (isLimited(p) ? ODDS.limited * (p.hand.some((c) => c.type === 'upgrade') ? 0.3 : 1) : 0)
+    + (st.code === 'up' || canReopen(s, p, st) ? 0 : ODDS[st.code])
+    + p.safeties.reduce((a, c) => a + (c.type === 'root' ? ODDS.root : ODDS.safety), 0)
+    + ODDS.held * p.hand.filter((c) => def(c).cat === 'safety').length
+    + ODDS.bytes * Math.min(rest, values.slice(0, 4).reduce((a, b) => a + b, 0)) / 256
+    + ODDS.wait * ((i - s.current + n) % n) / n;
+}
+
+/** Avance de `pIdx` sur le meilleur adversaire, en points. Si la manche n'est pas finie, la prime d'arrivée se partage selon les chances de chacun. */
 function standing(s, pIdx) {
   let pts;
   if (s.phase === 'roundOver') pts = s.roundResult.rows.map((r) => r.sum);
   else {
-    const eta = s.players.map((p) => (goal(s) - total(p)) / BYTES_PER_TURN + TURNS_LOST[statusOf(p).code] + (isLimited(p) ? 3 : 0));
-    const first = Math.min(...eta);
-    const odds = eta.map((t) => Math.exp((first - t) / (1.5 + first * 0.2)));
+    const hopes = s.players.map((_, i) => promise(s, i));
+    const top = Math.max(...hopes);
+    const odds = hopes.map((h) => Math.exp(h - top));
     const sum = odds.reduce((a, b) => a + b, 0);
-    pts = s.players.map((p, i) => total(p)
-      + p.safeties.reduce((a, c) => a + SCORING.safety + (c.cf ? SCORING.coupFourre : 0), 0)
-      + s.contracts.reduce((a, c) => a + (c.by === i ? CONTRACTS[c.id].pts : 0), 0)
-      + (odds[i] / sum) * (SCORING.tripCompleted + (count256(p) ? 0 : SCORING.safeTrip)));
+    pts = s.players.map((p, i) => {
+      const first = odds[i] / sum;
+      const rest = goal(s) - total(p);
+      return total(p)
+        + p.safeties.reduce((a, c) => a + SCORING.safety + (c.cf ? SCORING.coupFourre : 0), 0)
+        + s.filled.reduce((a, c) => a + (c.by === i ? CONTRACTS[c.id].pts : 0), 0)
+        + first * (SCORING.tripCompleted + (count256(p) ? 0 : SCORING.safeTrip) + rest)
+        + (1 - first) * CATCH_UP * rest;
+    });
   }
   return pts[pIdx] - Math.max(...pts.filter((_, i) => i !== pIdx));
 }
@@ -313,9 +366,8 @@ function playout(s, pIdx, rand) {
 /**
  * Part du coup que propose l'heuristique, puis compare chaque autre candidat à celui-ci dans les mêmes
  * suites imaginées. On ne change d'avis que si l'écart est net : sinon le hasard déciderait à sa place.
- * `idleMargin` : écart exigé pour jeter ou passer alors qu'un coup utile est possible.
  */
-function lookahead(state, pIdx, rand, style, level = 'hard', idleMargin = LOOKAHEAD.margin) {
+function lookahead(state, pIdx, rand, style, level = 'hard') {
   const me = state.players[pIdx];
   const base = heuristic(state, pIdx, rand, style, level);
   const plays = rankPlays(state, pIdx, level, rand, style);
@@ -325,7 +377,7 @@ function lookahead(state, pIdx, rand, style, level = 'hard', idleMargin = LOOKAH
   plays.slice(0, LOOKAHEAD.candidates - 2).map(asAction).forEach(propose);
   if (canPass(state, pIdx)) propose({ type: 'pass' });
   me.hand
-    .map((card) => ({ card, v: keepValue(state, pIdx, card, me.hand) }))
+    .map((card) => ({ card, v: keepValue(state, pIdx, card, me.hand, style) }))
     .filter((x) => x.v < 900)
     .sort((a, b) => a.v - b.v)
     .slice(0, 2)
@@ -336,11 +388,11 @@ function lookahead(state, pIdx, rand, style, level = 'hard', idleMargin = LOOKAH
   const gaps = candidates.map(() => []);
   for (let n = 0; n < LOOKAHEAD.playouts; n++) {
     const seed = Math.floor(rand() * 2 ** 31);
+    const world = imagine(state, pIdx, seeded(seed));
     const values = candidates.map((action) => {
-      const r = seeded(seed);
-      const s = imagine(state, pIdx, r);
+      const s = branch(state, world, seed);
       applyAction(s, pIdx, action);
-      return playout(s, pIdx, r);
+      return playout(s, pIdx, seeded(seed + 1));
     });
     values.forEach((v, k) => gaps[k].push(v - values[0]));
   }
@@ -349,8 +401,7 @@ function lookahead(state, pIdx, rand, style, level = 'hard', idleMargin = LOOKAH
   for (let k = 1; k < candidates.length; k++) {
     const mean = gaps[k].reduce((a, b) => a + b, 0) / gaps[k].length;
     const variance = gaps[k].reduce((a, b) => a + (b - mean) ** 2, 0) / (gaps[k].length - 1);
-    const margin = base.type === 'play' && candidates[k].type !== 'play' ? idleMargin : LOOKAHEAD.margin;
-    const edge = mean - margin * Math.sqrt(variance / gaps[k].length);
+    const edge = mean - LOOKAHEAD.margin * Math.sqrt(variance / gaps[k].length);
     if (edge > bestEdge) { bestEdge = edge; best = candidates[k]; }
   }
   return best;
@@ -379,31 +430,4 @@ export function chooseExtension(state, pIdx, level = 'normal') {
 export function solveCaptcha(state, level = 'normal', rand = Math.random) {
   const answer = captchaAnswer(state);
   return rand() < (CAPTCHA_SKILL[level] ?? 0.35) ? answer : answer.slice(1);
-}
-
-// ---------------------------------------------------------------- conseil au joueur
-
-/** Conseil pour le joueur `pIdx` : un coup raisonnable et la raison, en une phrase. */
-export function suggest(state, pIdx) {
-  const me = state.players[pIdx];
-  if (state.mustDraw) return { action: { type: 'draw' }, why: 'Commencez par piocher : vous choisirez ensuite.' };
-  // Graine tirée de l'état : redemander conseil au même moment donne la même réponse. Et on ne conseille
-  // de jeter une carte, alors qu'on pourrait en jouer une, que si l'avantage est très net.
-  const action = lookahead(state, pIdx, seeded(state.seq * 7919 + pIdx), NEUTRAL, 'hard', 3);
-  const card = me.hand.find((c) => c.id === action.cardId);
-  const d = card && def(card);
-  let why;
-  if (action.type === 'pass') why = 'Rien d’utile à jouer : gardez vos cartes et passez.';
-  else if (action.type === 'hotline') why = 'Connexion coupée et pas de parade : tentez la Hotline.';
-  else if (action.type === 'discard') why = `${me.hand.some((c) => playOptions(state, pIdx, c).targets.length) ? 'Gardez vos autres cartes pour plus tard' : 'Rien à jouer'} : ${d.name} est celle qui vous servira le moins.`;
-  else if (playedType(state, card)) {
-    const gain = transferValue(state, card) * (action.pairId ? 2 : 1);
-    if (gain === goal(state) - total(me)) why = `${gain} bytes, pile ce qu’il manque : vous terminez le transfert.`;
-    else why = action.pairId ? `Agrégez vos deux ${d.name} : ${gain} bytes d’un coup.` : `La ligne est libre : transférez ${gain} bytes.`;
-  } else if (card.type === 'allow') why = 'Un ALLOW ouvre votre connexion : vous pourrez transférer au prochain tour.';
-  else if (d.cat === 'remedy') why = `${d.name} répare ${CARD_TYPES[FAMILIES[d.family].hazard].name}.`;
-  else if (d.cat === 'safety') why = `Posez ${d.name} : une immunité, 100 points, et vous rejouez.`;
-  else if (d.cat === 'hazard') why = `${state.players[action.target].name} transfère trop vite : ${d.name}.`;
-  else why = `${d.name} : ${d.effect.charAt(0).toLowerCase()}${d.effect.slice(1)}`;
-  return { action, why };
 }

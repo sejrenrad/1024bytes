@@ -1,7 +1,7 @@
 // Captcha, Overclocking, relevé de fin de manche, podium et sortie.
 
 import { $, esc, escFile, fmt, plural } from './dom.js';
-import { openDialog, closeDialog } from './dialog.js';
+import { openDialog, closeDialog, currentDialog } from './dialog.js';
 import { TARGET } from '../cards.js';
 import { SCORING, CAPTCHA_KINDS } from '../engine.js';
 import { FILES, PERKS } from '../files.js';
@@ -12,20 +12,27 @@ import { avatarSVG } from '../art/portraits.js';
 import { captchaTile } from '../art/captcha.js';
 import { pixelSVG, addToCollection } from '../payload.js';
 import { melody, sfx } from '../audio.js';
-import { S, act } from './state.js';
+import { S, act, timeLeft } from './state.js';
+
+/** Le temps qui reste, quand il est compté : la fenêtre cache celui de la table. */
+function timeBar(v) {
+  const left = timeLeft(v);
+  return left == null ? '' : `<i class="time-bar" style="--total:${v.turnTime}ms;--spent:${left - v.turnTime}ms"></i>`;
+}
 
 // ------------------------------------------------------------------ Captcha
 
 export function openCaptcha() {
-  const { captcha } = S.view;
+  const v = S.view;
+  const { captcha } = v;
   if (!captcha?.tiles) return;
+  const sender = v.players[captcha.by]; // absent d'une partie sauvegardée avant la version 2.1
   const picks = new Set();
   const el = openDialog('captcha', 'Êtes-vous un robot ?', `
-    <p class="cap-ask">Cochez toutes les images contenant <b>${esc(CAPTCHA_KINDS[captcha.kind])}</b></p>
+    ${timeBar(v)}<p class="cap-ask" tabindex="-1" autofocus>${sender ? `<small>${esc(sender.name)} vous envoie ce test.</small>` : ''}Cochez toutes les images contenant <b>${esc(CAPTCHA_KINDS[captcha.kind])}</b></p>
     <div class="cap-grid">${captcha.tiles.map((kind, i) => `<button class="cap-tile" data-i="${i}" aria-pressed="false" aria-label="Image ${i + 1}">${captchaTile(kind, i)}<i>${ICONS.check}</i></button>`).join('')}</div>
     <div class="sheet-actions"><p class="cap-note">Une erreur, et vous passez votre tour.</p><button class="btn btn-go" data-x="ok" disabled>Valider</button></div>`,
   { size: 's', dismissable: false });
-  $('.cap-tile', el).focus({ preventScroll: true });
   el.onclick = (e) => {
     const t = e.target.closest('.cap-tile');
     if (t) {
@@ -44,14 +51,16 @@ export function openCaptcha() {
 export function openExtension() {
   const v = S.view;
   const best = v.players.filter((p) => p.index !== v.you).sort((a, b) => b.total - a.total)[0];
+  const { stop, win, lose } = v.stakes;
   const el = openDialog('extension', 'Objectif atteint. On overclocke ?', `
-    <p class="lead">Vos ${v.goal} bytes sont arrivés. Vous pouvez encaisser maintenant, ou relancer le transfert jusqu’à ${TARGET} bytes pour toute la table.</p>
-    <dl class="bet">
-      <div><dt>Si vous arrivez à ${TARGET}</dt><dd>+${SCORING.tripCompleted + SCORING.extension} pts</dd></div>
-      <div><dt>Si un autre arrive avant</dt><dd>0 pt de prime</dd></div>
-    </dl>
-    <p class="lead">Il reste ${plural(v.deckCount, 'carte')} dans la pioche. ${esc(best.name)} vous suit avec ${best.total} bytes.</p>
-    <div class="sheet-actions"><button class="btn" data-x="extend">Relancer jusqu’à ${TARGET}</button><button class="btn btn-go" data-x="stop">Encaisser +${SCORING.tripCompleted} pts</button></div>`,
+    ${timeBar(v)}<p class="lead">Vos ${v.goal} bytes sont arrivés. Encaissez maintenant, ou relancez le transfert jusqu’à ${TARGET} bytes pour toute la table.</p>
+    <p class="lead">${best.total ? `${esc(best.name)} vous suit avec ${plural(best.total, 'byte')}.` : 'En face, personne n’a encore avancé.'} Il reste ${plural(v.deckCount, 'carte')} dans la pioche.</p>
+    <table class="list bet"><caption>Vos points pour cette manche</caption><tbody>
+      <tr><th scope="row">Vous encaissez</th><td class="num">${fmt(stop)}</td></tr>
+      <tr><th scope="row">Vous relancez et finissez le premier${v.players[v.you].n256 ? '' : ', sans carte Fibre'}</th><td class="num">${fmt(win)}</td></tr>
+      <tr><th scope="row">Vous relancez, et un autre finit avant vous ou personne n’y arrive</th><td class="num">${fmt(lose)}</td></tr>
+    </tbody></table>
+    <div class="sheet-actions"><button class="btn" data-x="extend">Relancer jusqu’à ${TARGET}</button><button class="btn btn-go" data-x="stop">Encaisser</button></div>`,
   { dismissable: false });
   el.onclick = (e) => {
     const b = e.target.closest('[data-x]');
@@ -100,13 +109,14 @@ function fileHTML(v, isNew) {
   const mine = payload.by === v.you;
   return `<section class="download fx-${f.fx}">
     <div class="screen-px">${pixelSVG(payload.file)}</div>
-    <h3>${escFile(f.name)}</h3>
+    <h3>${escFile(f.name)} est arrivé</h3>
     <p class="rarity r-${f.rarity === 'légendaire' ? 'leg' : f.rarity}">${esc(f.rarity)}${mine && isNew ? ', nouveau dans vos fichiers' : ''}</p>
     <p>${esc(f.caption)}</p>
     ${v.phase === 'matchOver' ? '' : `<p class="perk"><b>${mine ? 'Pour vous' : `Pour ${esc(v.players[payload.by].name)}`} à la prochaine manche</b>${esc(PERKS[payload.perk].desc)}</p>`}
   </section>`;
 }
 
+const isRoundOver = (v) => v.phase === 'roundOver' || v.phase === 'matchOver';
 let newFile = false;
 
 /** Son et collection, une seule fois par fin de manche. */
@@ -114,36 +124,69 @@ export function celebrate(v) {
   const rr = v.roundResult;
   const won = rr.winner === v.you;
   newFile = won && rr.payload ? addToCollection(rr.payload.file) : false;
+  S.session?.claim?.(v.round);
   if (rr.winner == null) sfx('discard');
   else sfx(won ? 'win' : 'lose');
   if (rr.payload && won) setTimeout(() => melody(FILES[rr.payload.file].melody, FILES[rr.payload.file].fx === 'glitch' ? 'sawtooth' : 'square'), 1300);
 }
 
-export function openRound(onReady) {
+/** Ma place dans le match, rappelée au-dessus du bouton sur un téléphone : le bas du relevé peut être hors de l'écran. */
+function standing(v) {
+  const mine = v.players[v.you].score;
+  const place = v.players.filter((p) => p.score > mine).length + 1;
+  const target = v.config.targetScore;
+  return `Match : <b>${fmt(mine)} points</b>${target > 0 ? ` sur ${fmt(target)}` : ''}, ${place === 1 ? '1<sup>er</sup>' : `${place}<sup>e</sup>`} sur ${v.players.length}`;
+}
+
+const CHEERS = ['GG', 'Bien joué !', 'Aïe…', 'Revanche !'];
+
+/**
+ * @param {{podium?:Function, onQuit?:Function}} o podium : à la dernière manche, le bouton mène au classement du match ;
+ *   onQuit : aux autres, on peut aussi s'arrêter là
+ */
+export function openRound({ podium, onQuit }) {
   const v = S.view;
   const rr = v.roundResult;
   const w = rr.winner;
-  const file = rr.payload ? FILES[rr.payload.file].name : `${v.goal} bytes`;
-  const title = w == null ? 'Plus de cartes : la manche s’arrête' : w === v.you ? `Vous avez envoyé ${file}` : `${v.players[w].name} a envoyé ${file}`;
-  const el = openDialog('round', escFile(title), `
+  const title = w == null ? 'Plus personne ne peut avancer' : w === v.you ? 'Vous gagnez la manche' : `${esc(v.players[w].name)} gagne la manche`;
+  const el = openDialog('round', title, `
     <div class="round-grid ${rr.payload ? '' : 'solo'}">${fileHTML(v, newFile)}${listingHTML(v)}</div>
-    <div class="sheet-actions"><p class="waiting" id="readyList"></p><button class="btn btn-go btn-lg" data-x="ready">Manche suivante</button></div>`,
+    ${S.room ? `<div class="cheers">${CHEERS.map((t) => `<button class="btn btn-s" data-x="cheer">${t}</button>`).join('')}</div>` : ''}
+    <div class="sheet-actions"><p class="waiting" id="readyList" role="status"></p><p class="standing">${standing(v)}</p>${podium ? '' : '<button class="btn" data-x="quit">Quitter</button>'}<button class="btn btn-go btn-lg" data-x="ready">${podium ? 'Voir le podium' : 'Manche suivante'}</button></div>`,
   { size: 'l', dismissable: false });
-  el.onclick = (e) => { if (e.target.closest('[data-x="ready"]')) { S.session.send({ t: 'ready' }); onReady?.(); updateReady(true); } };
+  el.onclick = (e) => {
+    const b = e.target.closest('[data-x]');
+    if (!b) return;
+    if (b.dataset.x === 'cheer') { S.session.send({ t: 'emote', text: b.textContent }); return; }
+    if (b.dataset.x === 'quit') {
+      // En ligne, partir laisse sa place à un robot : on le demande deux fois. En solo, la partie est sauvegardée.
+      if (S.room && !b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Quitter vraiment ?'; return; }
+      closeDialog(); onQuit(); return;
+    }
+    if (podium) { closeDialog(); podium(); return; }
+    readyAt = S.view;
+    S.session.send({ t: 'ready' });
+    updateReady();
+  };
   updateReady();
 }
 
-export function updateReady(sent = false) {
+let readyAt = null; // la vue affichée quand j'ai cliqué : jusqu'à la suivante, le serveur n'a pas encore pu répondre
+
+/** En ligne : qui l'on attend, et le compte à rebours. Rappelé chaque seconde tant que le relevé est ouvert. */
+export function updateReady() {
   const box = $('#readyList');
   const v = S.view;
-  if (!box || !v.ready) return;
+  if (!box || !v?.ready) return;
+  const ready = v.ready.includes(v.you) || (readyAt === v && !S.offline);
+  const b = $('[data-x="ready"]');
+  if (b && b.disabled !== ready) { b.disabled = ready; b.textContent = ready ? 'Prêt' : 'Manche suivante'; }
   const waiting = v.players.filter((p, i) => !p.isBot && p.connected && i !== v.you && !v.ready.includes(i)).map((p) => p.name);
-  if (v.ready.includes(v.you) || sent) {
-    const b = $('[data-x="ready"]');
-    if (b) { b.disabled = true; b.textContent = 'Prêt'; }
-  }
-  box.textContent = S.room && waiting.length ? `En attente de ${waiting.join(', ')}` : '';
+  const left = v.startsIn == null ? '' : `départ dans ${Math.max(0, Math.ceil((v.startsIn - (performance.now() - v.at)) / 1000))} s`;
+  const text = !S.room ? '' : ready ? (waiting.length ? `On attend ${waiting.join(', ')}${left && ` : ${left}`}` : '') : left && `Les autres sont prêts : ${left}`;
+  if (box.textContent !== text) box.textContent = text;
 }
+setInterval(updateReady, 1000);
 
 // ------------------------------------------------------------------ podium
 
@@ -152,8 +195,13 @@ const AWARDS = [
   ['attacks', 'Script kiddie', (n) => plural(n, 'attaque')],
   ['contracts', 'Contrats remplis', (n) => plural(n, 'contrat')],
   ['bonds', 'Double lien', (n) => plural(n, 'agrégation')],
-  ['calls', 'Pilier du support', (n) => plural(n, 'appel')],
 ];
+
+const nextMatch = () => `<button class="btn" data-x="home">Accueil</button>${!S.room ? '<button class="btn btn-go btn-lg" data-x="again">Rejouer</button>'
+  : S.room.hostId === S.youId ? '<button class="btn btn-go btn-lg" data-x="lobby">Retour au salon</button>' : '<p class="waiting">L’hôte peut relancer une partie.</p>'}`;
+
+/** L'hôte a changé pendant le podium : c'est peut-être à moi de relancer. */
+export function updateHost() { if (currentDialog()?.kind === 'match') $('#nextMatch').innerHTML = nextMatch(); }
 
 export function openMatch({ onAgain, onHome, onLobby }) {
   const v = S.view;
@@ -162,27 +210,24 @@ export function openMatch({ onAgain, onHome, onLobby }) {
   const rank = v.players.map((p, i) => ({ p, i })).sort((a, b) => b.p.score - a.p.score);
   const best = Math.max(1, rank[0].p.score);
   const won = champs.includes(v.you);
-  const isHost = !S.room || S.room.hostId === S.youId;
   // Le premier au centre, les suivants de part et d'autre. La hauteur de chaque baie suit le score.
   const places = rank.length === 2 ? [1, 0] : rank.length === 3 ? [1, 0, 2] : [3, 1, 0, 2];
   const podium = places.map((k) => {
     const { p, i } = rank[k];
-    return `<li class="${k === 0 ? 'first' : ''} ${i === v.you ? 'me' : ''}" style="--h:${0.3 + 0.7 * Math.max(0, p.score / best)}"><span class="face">${avatarSVG(p.avatar)}</span><span class="rack"><i class="units"></i><span class="tag"><b class="place num">${k + 1}</b><span class="nm">${esc(p.name)}</span><span class="num">${fmt(p.score)} pts</span></span></span></li>`;
+    return `<li class="${k === 0 ? 'first' : ''} ${i === v.you ? 'me' : ''}" style="--h:${0.3 + 0.7 * Math.max(0, p.score / best)}"><span class="face">${avatarSVG(p.avatar)}</span><span class="rack"><i class="units"></i><span class="tag"><b class="place num">${1 + rank.filter((r) => r.p.score > p.score).length}</b><span class="nm">${esc(p.name)}</span><span class="num">${fmt(p.score)} pts</span></span></span></li>`;
   }).join('');
   const awards = AWARDS.map(([key, label, say]) => {
     const top = Math.max(...rr.career.map((c) => c[key]));
     if (!top) return '';
-    const who = v.players.filter((_, i) => rr.career[i][key] === top).map((p) => p.name).join(', ');
-    return `<li><b>${label}</b><span>${esc(who)}, ${say(top)}</span></li>`;
+    const who = v.players.filter((_, i) => rr.career[i][key] === top).map((p) => p.name);
+    return who.length === v.players.length ? '' : `<li><b>${label}</b><span>${esc(who.join(', '))}, ${say(top)}</span></li>`; // partagée par tous, une distinction n'en est plus une
   }).join('');
   const el = openDialog('match', champs.length > 1 ? 'Égalité au sommet' : won ? 'Vous remportez le match' : `${esc(rank[0].p.name)} remporte le match`, `
-    <p class="lead">${plural(v.history.length, 'manche')}, ${fmt(rr.career.reduce((s, c) => s + c.bytes, 0))} bytes transférés à la table.</p>
+    <p class="lead" tabindex="-1" autofocus>${plural(v.history.length, 'manche')}, ${fmt(rr.career.reduce((s, c) => s + c.bytes, 0))} bytes transférés à la table.</p>
     <ol class="podium">${podium}</ol>
     ${awards ? `<ul class="awards">${awards}</ul>` : ''}
-    <details class="last-listing" ${v.history.length === 1 ? 'open' : ''}><summary>Relevé de la dernière manche${ICONS.chevron}</summary>${listingHTML(v)}</details>
-    <div class="sheet-actions"><button class="btn" data-x="home">Accueil</button>${S.room
-      ? isHost ? '<button class="btn btn-go btn-lg" data-x="lobby">Retour au salon</button>' : '<p class="waiting">L’hôte peut relancer une partie.</p>'
-      : '<button class="btn btn-go btn-lg" data-x="again">Rejouer</button>'}</div>`,
+    <details class="last-listing"><summary>Relevé de la dernière manche${ICONS.chevron}</summary>${listingHTML(v)}</details>
+    <div class="sheet-actions" id="nextMatch">${nextMatch()}</div>`,
   { size: 'l', dismissable: false });
   el.onclick = (e) => {
     const x = e.target.closest('[data-x]')?.dataset.x;
@@ -194,6 +239,13 @@ export function openMatch({ onAgain, onHome, onLobby }) {
 
 // ------------------------------------------------------------------ scores en cours de match
 
+/** Points déjà acquis dans la manche en cours : ils ne s'ajoutent au score qu'à la fin. */
+function earned(v, i) {
+  const p = v.players[i];
+  return p.total + p.safeties.length * SCORING.safety + (p.safeties.length === 4 ? SCORING.allSafeties : 0) + p.safeties.filter((s) => s.cf).length * SCORING.coupFourre
+    + v.filled.filter((c) => c.by === i).reduce((sum, c) => sum + CONTRACTS[c.id].pts, 0);
+}
+
 /** Tout ce que la barre du haut et l'écran LCD n'ont pas la place d'afficher sur un petit écran. */
 export function openScores() {
   const v = S.view;
@@ -201,9 +253,9 @@ export function openScores() {
   const rank = v.players.map((p, i) => ({ p, i })).sort((a, b) => b.p.score - a.p.score || b.p.total - a.p.total);
   const ev = v.activeEvent && EVENTS[v.activeEvent.id];
   openDialog('scores', `Scores, manche ${v.round}`, `
-    <p class="lead">${target > 0 ? `Le match s’arrête à la fin de la manche où un joueur atteint ${fmt(target)} points.` : 'Partie éclair : tout se joue sur cette manche.'}</p>
+    <p class="lead">${target > 0 ? `Les points d’une manche s’ajoutent au score quand elle se termine. Le match s’arrête dès qu’un joueur atteint ${fmt(target)} points.` : 'Partie éclair : tout se joue sur cette manche.'}</p>
     <ol class="ranks">${rank.map(({ p, i }) => `<li class="${i === v.you ? 'me' : ''}"><span class="face">${avatarSVG(p.avatar)}</span><span class="nm">${esc(p.name)}</span><b class="num">${fmt(p.score)}</b>
-      <small class="num">${p.total} bytes sur ${v.goal}</small><i class="bar"><i style="--b:${Math.min(1, p.total / v.goal)}"></i></i></li>`).join('')}</ol>
+      <small class="num">${p.total} bytes sur ${v.goal}${isRoundOver(v) ? '' : `, ${plural(earned(v, i), 'point')} dans cette manche`}</small><i class="bar"><i style="--b:${Math.min(1, p.total / v.goal)}"></i></i></li>`).join('')}</ol>
     ${ev ? `<h3>Événement réseau</h3><p><b>${esc(ev.name)}.</b> ${esc(ev.desc)}</p>` : ''}
     ${v.contracts.length ? `<h3>Contrats</h3><table class="list">${v.contracts.map((c) => {
       const d = CONTRACTS[c.id];
@@ -220,7 +272,7 @@ export function confirmQuit(onQuit) {
   const over = S.view?.phase === 'matchOver';
   if (over || !S.view) { onQuit(); return; }
   const el = openDialog('quit', 'Quitter la partie ?', `
-    <p class="lead">${S.room ? 'Un robot jouera à votre place jusqu’à la fin du match.' : 'Elle est sauvegardée : vous pourrez la reprendre depuis l’accueil.'}</p>
+    <p class="lead">${S.room ? 'Un robot jouera à votre place jusqu’à la fin du match. Vous pourrez revenir avec le code du salon.' : S.session?.saved === false ? 'Votre navigateur ne l’a pas enregistrée : elle sera perdue.' : 'Elle est sauvegardée : vous pourrez la reprendre depuis l’accueil.'}</p>
     <div class="sheet-actions"><button class="btn" data-close autofocus>Continuer à jouer</button><button class="btn btn-red" data-x="quit">Quitter la partie</button></div>`,
   { size: 's' });
   el.addEventListener('click', (e) => { if (e.target.closest('[data-x="quit"]')) { closeDialog(); onQuit(); } });

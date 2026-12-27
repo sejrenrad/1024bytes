@@ -40,6 +40,21 @@ export function radioKeys(group) {
   };
 }
 
+/**
+ * Un clic ou une touche de trop, juste après un changement d'écran, ne doit pas tomber sur le bouton qui
+ * vient d'apparaître sous le doigt. Une touche a droit à plus d'attente : on martèle vite la barre d'espace.
+ */
+const quiet = { click: 0, key: 0 };
+export function shield(click = 350, key = click) {
+  const now = performance.now();
+  Object.assign(quiet, { click: now + click, key: now + key });
+}
+addEventListener('click', (e) => {
+  if (!e.isTrusted || performance.now() >= (e.detail ? quiet.click : quiet.key)) return; // detail vaut 0 pour un clic fait au clavier
+  e.preventDefault();
+  e.stopImmediatePropagation();
+}, true);
+
 export const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 export const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 export const canHover = matchMedia('(hover: hover)').matches;
@@ -59,6 +74,7 @@ export function toast(message, kind = '') {
   // Un dialogue modal passe au-dessus de la page : le message doit le suivre pour rester visible.
   const host = $('dialog[open]') || document.body;
   if (box.parentElement !== host) host.append(box);
+  placeToasts();
   const el = document.createElement('div');
   el.className = `toast ${kind}`;
   el.textContent = message;
@@ -67,8 +83,18 @@ export function toast(message, kind = '') {
   setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 260); }, 3200 + message.length * 18);
 }
 
+/** Pendant la partie, un message ne couvre jamais la main : au-dessus du panneau, ou sur l'écran LCD quand les lignes sont trop basses (téléphone). */
+export function placeToasts() {
+  const box = $('#toasts');
+  const table = currentScreen() === 'game' && box.parentElement === document.body;
+  const small = table && matchMedia('(max-width: 700px), (max-height: 480px)').matches;
+  box.style.top = small ? `${$('.topbar').getBoundingClientRect().bottom + 8}px` : '';
+  box.style.bottom = small ? 'auto' : table ? `${innerHeight - $('#console').getBoundingClientRect().top + 8}px` : '';
+}
+
 /** Affiche un écran : home, setup ou game. */
 export function showScreen(name) {
+  if (name !== currentScreen()) shield();
   $$('.screen').forEach((s) => s.classList.toggle('active', s.id === `screen-${name}`));
   document.body.dataset.screen = name;
 }

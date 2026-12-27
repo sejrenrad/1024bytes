@@ -2,30 +2,38 @@
 
 import { $, $$, esc, plural, radioKeys } from './dom.js';
 import { sfx } from '../audio.js';
+import { buildDeck } from '../cards.js';
 import { ICONS } from '../art/icons.js';
+import { versionLabel } from '../version.js';
 
 export const OPTION_DEFS = [
+  ['reconnect', 'Reprise automatique', 'Chacun commence avec un ALLOW en main, et une réparation rouvre aussitôt la connexion.'],
+  ['overflow', 'Dernier paquet', 'La carte qui termine peut dépasser l’objectif : le surplus est perdu. Sinon, il faut finir pile.'],
   ['bonding', 'Agrégation', 'Deux cartes Transfert identiques partent ensemble, dans le même tour.'],
-  ['contracts', 'Contrats', 'Deux objectifs publics par manche. Le premier qui en remplit un empoche les points.'],
+  ['contracts', 'Contrats', 'Deux objectifs publics à la fois. Le premier qui en remplit un empoche les points, puis un autre le remplace.'],
   ['events', 'Événements réseau', 'Tous les 5 à 8 tours de table, un incident touche tout le monde.'],
-  ['hotline', 'Hotline', 'Connexion coupée ? Laissez une carte au hasard au support. S’il décroche, il vous dépanne. <span class="nowrap">Peut-être.</span>'],
+  ['hotline', 'Hotline', 'Une fois par manche, coupé et sans parade, laissez une carte au hasard au support : il vous trouve la bonne.'],
   ['payloads', 'Fichiers', 'Chacun envoie un fichier. L’envoyer en entier donne un avantage à la manche suivante.'],
   ['hacker', 'Cartes Hack', '22 cartes de plus : Proxy, VPN, Phishing, Captcha, Fork…'],
   ['commentary', 'Commentateur', 'Une voix off commente les temps forts dans le journal système.'],
-  ['copilot', 'Conseils', 'Le bouton Conseil propose un coup et l’explique.'],
 ];
-export const DEFAULT_OPTS = { bonding: true, contracts: true, events: true, hotline: true, payloads: true, hacker: false, commentary: true, copilot: true };
+export const DEFAULT_OPTS = { reconnect: true, overflow: true, bonding: true, contracts: true, events: true, hotline: true, payloads: true, hacker: false, commentary: true };
 
-const RULE_KEYS = ['bonding', 'contracts', 'events', 'hotline', 'payloads', 'hacker'];
+const RULE_KEYS = ['reconnect', 'overflow', 'bonding', 'contracts', 'events', 'hotline', 'payloads', 'hacker'];
 const rules = (on, hacker) => Object.fromEntries(RULE_KEYS.map((k) => [k, k === 'hacker' ? hacker : on]));
+const cards = (hacker) => buildDeck({ hacker }).length;
 export const PRESETS = {
-  stable: { name: 'Stable', desc: 'Les règles du Mille Bornes, rien d’autre.', cards: 106, opts: rules(false, false) },
-  beta: { name: 'Bêta', desc: 'Agrégations, contrats, fichiers, événements réseau et hotline.', cards: 106, opts: rules(true, false) },
-  nightly: { name: 'Nightly', desc: 'Toute la Bêta, plus les 22 cartes Hack.', cards: 128, opts: rules(true, true) },
+  stable: { name: 'Stable', desc: 'Le Mille Bornes, sans règle en plus.', cards: cards(false), opts: rules(false, false) },
+  beta: { name: 'Bêta', desc: 'Plus rapide, avec contrats, fichiers, événements et hotline.', cards: cards(false), opts: rules(true, false) },
+  nightly: { name: 'Nightly', desc: 'Toute la Bêta, plus les 22 cartes Hack.', cards: cards(true), opts: rules(true, true) },
 };
 export const presetOf = (opts) => Object.keys(PRESETS).find((id) => RULE_KEYS.every((k) => !!opts[k] === PRESETS[id].opts[k])) || null;
 
-export const LENGTHS = [[0, 'Éclair', '1 manche'], [2500, 'Courte', '2\u00a0500 pts'], [5000, 'Longue', '5\u00a0000 pts']];
+export const LENGTHS = [
+  [0, 'Éclair', '1 manche', 'Une seule manche : le meilleur score l’emporte.'],
+  [2500, 'Courte', '2\u00a0500 pts', 'On joue jusqu’à 2\u00a0500 points, deux manches en général.'],
+  [5000, 'Longue', '5\u00a0000 pts', 'On joue jusqu’à 5\u00a0000 points, quatre manches en général.'],
+];
 export const TARGETS = [[0, 'Auto'], [512, '512'], [768, '768'], [1024, '1024']];
 export const TIMERS = [[0, 'Sans'], [30, '30 s'], [60, '60 s'], [90, '90 s']];
 export const PACES = [[1.5, 'Posé'], [1, 'Normal'], [0.6, 'Rapide']];
@@ -59,6 +67,7 @@ export function rulesForm(root, s, { onChange, disabled = false, players, extra 
       </button>`).join('')}</div>
     <h2>Durée</h2>
     <div data-seg="targetScore"></div>
+    <p class="col-hint">${(LENGTHS.find(([v]) => v === s.targetScore) || LENGTHS[2])[3]}</p>
     <details class="fine" ${open ? 'open' : ''}>
       <summary>${ICONS.sliders}<span>Régler dans le détail${preset ? '' : ' (règles personnalisées)'}</span>${ICONS.chevron}</summary>
       <div class="fine-body">
@@ -67,6 +76,7 @@ export function rulesForm(root, s, { onChange, disabled = false, players, extra 
         <div class="field"><span>Bytes à transférer</span><div data-seg="target"></div>
           <small>${s.target ? `Objectif fixé à ${target} bytes.` : `À ${players} joueurs : ${target} bytes${target < 1024 ? ', avec un Overclocking possible jusqu’à 1024' : ''}.`}</small></div>
         ${extra.map((x, i) => `<div class="field"><span>${x.label}</span><div data-extra="${i}"></div></div>`).join('')}
+        <p class="release num">${versionLabel()}</p>
       </div>
     </details>`;
   seg($('[data-seg="targetScore"]', root), LENGTHS, s.targetScore, (v) => onChange({ targetScore: v }), { disabled, label: 'Durée' });

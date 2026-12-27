@@ -4,7 +4,7 @@
 
 <p align="center"><a href="README.md">English</a> · <b>Français</b></p>
 
-Le *Mille Bornes* des geeks : un jeu de cartes qui se joue sur une carte mère. Envoyez exactement 1024 bytes avant tout le monde, pendant que les autres vous infligent des coupures de courant, des plantages système et des pelleteuses dans la fibre.
+Le *Mille Bornes* des geeks : un jeu de cartes qui se joue sur une carte mère. Envoyez 1024 bytes avant tout le monde, pendant que les autres vous infligent des coupures de courant, des plantages système et des pelleteuses dans la fibre.
 
 On joue seul contre des robots, ou en ligne jusqu'à quatre, sur ordinateur, tablette ou téléphone. Pas de publicité, pas de compte, pas de pistage.
 
@@ -24,8 +24,8 @@ On joue seul contre des robots, ou en ligne jusqu'à quatre, sur ordinateur, tab
 
 - **En solo** contre un à trois robots, entièrement dans le navigateur. La partie est sauvegardée après chaque coup : fermez la page, vous la reprendrez plus tard.
 - **En ligne** de deux à quatre joueurs, avec un code de salon à quatre caractères. Des robots occupent les sièges vides et remplacent ceux qui décrochent.
-- **Sur papier** : 128 cartes au format poker, neuf par page A4, avec leurs aide-mémoire.
-- **Trois formules de règles** : *Stable* est le Mille Bornes tout simple, *Bêta* ajoute des contrats, des événements réseau, une hotline et des fichiers à collectionner, et *Nightly* ajoute 22 cartes Hack.
+- **Sur papier** : 123 cartes au format poker, neuf par page A4, avec leurs aide-mémoire.
+- **Trois formules de règles** : *Stable* est le Mille Bornes tout simple, *Bêta* est plus rapide et ajoute des contrats, des événements réseau, une hotline et des fichiers à collectionner, et *Nightly* ajoute 22 cartes Hack.
 - **Des robots qui ont du caractère** : trois niveaux, et HAL 9000 ne joue pas comme Bender.
 - **Tout est dessiné par le code** : cartes, machines et circuits. Il n'y a aucune image à charger, et les sons sont synthétisés.
 

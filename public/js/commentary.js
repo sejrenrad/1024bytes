@@ -47,9 +47,8 @@ export function comment(prev, state, memo, rand = Math.random) {
   if ((state.reshuffles || 0) > prev.reshuffles) return 'On recycle la corbeille ! Le développement durable, version DSI.';
   if (la?.type === 'hotline') {
     const who = state.players[la.by]?.name;
-    if (la.outcome === 'good') return pick([`Miracle : le support a décroché ET résolu le problème de ${who} !`, `Le support qui répond et qui aide ? ${who} devrait jouer au loto.`], rand);
-    if (la.outcome === 'bad') return rand() < 0.6 ? pick([`Le support s’est planté pour ${who}. Classique.`, `${who} a eu le stagiaire au bout du fil.`], rand) : null;
-    return rand() < 0.3 ? `${who} découvre la musique d’attente. Courage.` : null;
+    if (la.outcome === 'good') return pick([`Miracle : le support a résolu le problème de ${who} !`, `Le support qui répond et qui aide ? ${who} devrait jouer au loto.`], rand);
+    return rand() < 0.6 ? pick([`Le support s’est planté pour ${who}. Classique.`, `${who} a eu le stagiaire au bout du fil.`, `${who} connaît maintenant la musique d’attente par cœur.`], rand) : null;
   }
   if (la?.type === 'captcha') {
     return la.ok
@@ -73,6 +72,7 @@ export function comment(prev, state, memo, rand = Math.random) {
   const tgt = P(la.target);
 
   if (la.coupFourre) return pick([`HOTFIX ! Quel réflexe de ${tgt} ! On n’avait pas vu ça depuis le bug de l’an 2000 !`, `Contre instantané de ${tgt} ! ${by} ne l’a pas vu venir !`], rand);
+  if (la.proxied && !la.bounced) return pick([`L’attaque de ${by} s’écrase sur le proxy de ${tgt}. Rien à signaler.`, `${tgt} avait un proxy bien configuré. ${by} peut ranger son script.`], rand);
   if (la.proxied) return pick([`Renvoyé à l’expéditeur ! ${tgt} avait un proxy bien configuré !`, `${by} se prend sa propre attaque en pleine tête. Magnifique.`], rand);
 
   if (d.cat === 'hazard') {
