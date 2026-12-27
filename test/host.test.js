@@ -20,12 +20,13 @@ function hosted(t, seats = HUMANS, settings = {}) {
   const wait = (ms) => { for (let k = 0; k < ms; k += 100) t.mock.timers.tick(100); };
   return { host, sent, last, wait };
 }
-/** Termine la manche : le joueur courant est à une carte de l'objectif. */
+/** Termine la manche : le joueur courant est à une carte de l'objectif, même si l'avantage du gagnant précédent l'a bridé. */
 function finish(host) {
   const s = host.state;
   const p = s.players[s.current];
   Object.assign(s, { mustDraw: false });
   p.battle = [{ id: 'x1', type: 'allow' }];
+  p.speed = [];
   p.dist = [{ id: 'x2', type: 'd256', v: 960 }];
   p.hand = [{ id: 'x3', type: 'd64' }];
   host.handle(s.current, { t: 'action', action: { type: 'play', cardId: 'x3' } });
